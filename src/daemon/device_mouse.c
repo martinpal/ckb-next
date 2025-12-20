@@ -50,26 +50,53 @@ static int setactive_m65_ultra(usbdevice* kb, int active){
     clear_input_and_rgb(kb, active);
 
     if(active){
-        // M65 RGB Ultra initialization sequence
-        // Enable software control mode with command: 08 01 03 00 02
+        // Step 1: Enable software control mode with command: 08 01 03 00 02
         uchar enable_sw_mode[MSG_SIZE] = { 0x08, 0x01, 0x03, 0x00, 0x02, 0 };
 
-        ckb_info("M65 RGB Ultra: Enabling software control mode");
+        ckb_info("M65 Ultra: Enabling software control mode");
         if(!usbsend(kb, enable_sw_mode, MSG_SIZE, 1)){
-            ckb_warn("M65 RGB Ultra: Failed to enable software mode");
+            ckb_warn("M65 Ultra: Failed to enable software mode");
             return -1;
         }
 
-        ckb_info("M65 RGB Ultra: Software control mode enabled");
+        // Step 2: Initialize RGB subsystem (from iCue handshake frame 83)
+        // Command: 08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00
+        // This might initialize both zones or enable RGB control
+        uchar rgb_init[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00,
+                                      0x01, 0x01, 0x01, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0 };
+
+        ckb_info("M65 Ultra: Initializing RGB subsystem");
+        if(!usbsend(kb, rgb_init, MSG_SIZE, 1)){
+            ckb_warn("M65 Ultra: Failed to initialize RGB");
+            return -1;
+        }
+
+        // Step 3: Commit the initialization (from iCue handshake frame 87)
+        uchar commit_init[MSG_SIZE] = { 0x08, 0x05, 0x01, 0x00, 0 };
+        if(!usbsend(kb, commit_init, MSG_SIZE, 1)){
+            ckb_warn("M65 Ultra: Failed to commit RGB initialization");
+            return -1;
+        }
+
+        ckb_info("M65 Ultra: Software mode enabled and RGB initialized");
     } else {
-        // Disable software mode - send 08 01 03 00 00
+        // Disable software mode - send 08 01 03 00 00 (return to hardware mode)
         uchar disable_sw_mode[MSG_SIZE] = { 0x08, 0x01, 0x03, 0x00, 0x00, 0 };
 
-        ckb_info("M65 RGB Ultra: Disabling software control mode");
+        ckb_info("M65 Ultra: Disabling software control mode");
         if(!usbsend(kb, disable_sw_mode, MSG_SIZE, 1)){
-            ckb_warn("M65 RGB Ultra: Failed to disable software mode");
+            ckb_warn("M65 Ultra: Failed to disable software mode");
             return -1;
         }
+
+        // Commit the mode change to hardware mode
+        uchar commit_hw[MSG_SIZE] = { 0x08, 0x05, 0x01, 0x00, 0 };
+        if(!usbsend(kb, commit_hw, MSG_SIZE, 1)){
+            ckb_warn("M65 Ultra: Failed to commit hardware mode");
+            return -1;
+        }
+
+        ckb_info("M65 Ultra: Returned to hardware mode");
     }
 
     return 0;

@@ -34,15 +34,43 @@ int updatergb_mouse(usbdevice* kb, int force){
 
     // M65 RGB Ultra uses HID protocol instead of standard NXP
     if(kb->product == P_M65_RGB_ULTRA){
-        // RGB command: 08 06 00 09 00 00 00 RR GG BB (logo zone)
-        // For now, set logo zone from LED_MOUSE zone
-        uchar data_pkt[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x09, 0x00, 0x00, 0x00, 0 };
-        data_pkt[7] = newlight->r[LED_MOUSE];      // Logo R
-        data_pkt[8] = newlight->g[LED_MOUSE];      // Logo G
-        data_pkt[9] = newlight->b[LED_MOUSE];      // Logo B
-        // TODO: Add support for wheel zone (LED_MOUSE + 1)
-        if(!usbsend(kb, data_pkt, sizeof(data_pkt), 1))
+        // RGB command: 08 06 00 ZZ 00 00 00 RR GG BB
+        // Zone 0x08 = Wheel (LED_MOUSE + 1)
+        // Zone 0x09 = Logo (LED_MOUSE)
+
+        ckb_info("M65 Ultra RGB: Wheel(%02x,%02x,%02x) Logo(%02x,%02x,%02x)",
+                 newlight->r[LED_MOUSE + 1], newlight->g[LED_MOUSE + 1], newlight->b[LED_MOUSE + 1],
+                 newlight->r[LED_MOUSE], newlight->g[LED_MOUSE], newlight->b[LED_MOUSE]);
+
+        // Send wheel RGB
+        uchar wheel_pkt[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00, 0 };
+        wheel_pkt[7] = newlight->r[LED_MOUSE + 1];  // Wheel R
+        wheel_pkt[8] = newlight->g[LED_MOUSE + 1];  // Wheel G
+        wheel_pkt[9] = newlight->b[LED_MOUSE + 1];  // Wheel B
+        if(!usbsend(kb, wheel_pkt, sizeof(wheel_pkt), 1)){
+            ckb_warn("M65 Ultra: Failed to send wheel RGB");
             return -1;
+        }
+
+        // Send logo RGB
+        uchar logo_pkt[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x09, 0x00, 0x00, 0x00, 0 };
+        logo_pkt[7] = newlight->r[LED_MOUSE];       // Logo R
+        logo_pkt[8] = newlight->g[LED_MOUSE];       // Logo G
+        logo_pkt[9] = newlight->b[LED_MOUSE];       // Logo B
+        if(!usbsend(kb, logo_pkt, sizeof(logo_pkt), 1)){
+            ckb_warn("M65 Ultra: Failed to send logo RGB");
+            return -1;
+        }
+
+        // COMMIT RGB changes (CRITICAL - without this, changes are buffered but not applied!)
+        // Command: 08 05 01 00
+        uchar commit_pkt[MSG_SIZE] = { 0x08, 0x05, 0x01, 0x00, 0 };
+        if(!usbsend(kb, commit_pkt, sizeof(commit_pkt), 1)){
+            ckb_warn("M65 Ultra: Failed to commit RGB changes");
+            return -1;
+        }
+
+        ckb_info("M65 Ultra: RGB commands sent and committed successfully");
         memcpy(lastlight, newlight, sizeof(lighting));
         return 0;
     }

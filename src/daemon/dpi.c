@@ -119,6 +119,67 @@ int updatedpi(usbdevice* kb, int force){
         return 0;
     lastdpi->forceupdate = newdpi->forceupdate = 0;
 
+    // M65 RGB Ultra uses different DPI protocol
+    if(kb->product == P_M65_RGB_ULTRA){
+        ckb_info("M65 Ultra DPI: current=%d, stages: 0=%d/%d 1=%d/%d 2=%d/%d enabled=0x%02x",
+                 newdpi->current,
+                 newdpi->x[0], newdpi->y[0],
+                 newdpi->x[1], newdpi->y[1],
+                 newdpi->x[2], newdpi->y[2],
+                 newdpi->enabled);
+
+        // M65 Ultra uses command 0x07 with TLV-encoded DPI data
+        // Format: 08 07 01 00 [TLV entries]
+        // TLV types: 0x27/0x28 = stage 1 X/Y, 0x29/0x2A = stage 2 X/Y, 0x2B/0x2C = stage 3 X/Y
+
+        // Build DPI stages command (up to 3 stages)
+        uchar dpi_pkt[MSG_SIZE] = { 0x08, 0x07, 0x01, 0x00, 0 };
+        int offset = 4;
+
+        // Add enabled DPI stages (maximum 3 for M65 Ultra)
+        for(int stage = 0; stage < 3 && offset < MSG_SIZE - 12; stage++){
+            if(!(newdpi->enabled & (1 << stage)))
+                continue;
+
+            // Type for this stage (0x27/0x28 for stage 0, 0x29/0x2A for stage 1, etc.)
+            uchar type_x = 0x27 + (stage * 2);
+            uchar type_y = 0x28 + (stage * 2);
+
+            // Add X DPI entry: type(1) + 00 + value(2 LE) + 00 00 00
+            dpi_pkt[offset++] = type_x;
+            dpi_pkt[offset++] = 0x00;
+            dpi_pkt[offset++] = newdpi->x[stage] & 0xFF;         // Low byte
+            dpi_pkt[offset++] = (newdpi->x[stage] >> 8) & 0xFF;  // High byte
+            dpi_pkt[offset++] = 0x00;
+            dpi_pkt[offset++] = 0x00;
+
+            // Add Y DPI entry: type(1) + 00 + value(2 LE) + 00 00 00
+            dpi_pkt[offset++] = type_y;
+            dpi_pkt[offset++] = 0x00;
+            dpi_pkt[offset++] = newdpi->y[stage] & 0xFF;         // Low byte
+            dpi_pkt[offset++] = (newdpi->y[stage] >> 8) & 0xFF;  // High byte
+            dpi_pkt[offset++] = 0x00;
+            dpi_pkt[offset++] = 0x00;
+        }
+
+        // Send DPI configuration
+        if(!usbsend(kb, dpi_pkt, sizeof(dpi_pkt), 1)){
+            ckb_warn("M65 Ultra: Failed to send DPI configuration");
+            return -1;
+        }
+
+        // COMMIT DPI changes (CRITICAL!)
+        uchar commit_pkt[MSG_SIZE] = { 0x08, 0x05, 0x01, 0x01, 0 };
+        if(!usbsend(kb, commit_pkt, sizeof(commit_pkt), 1)){
+            ckb_warn("M65 Ultra: Failed to commit DPI changes");
+            return -1;
+        }
+
+        ckb_info("M65 Ultra: DPI configuration sent and committed");
+        memcpy(lastdpi, newdpi, sizeof(dpiset));
+        return 0;
+    }
+
     if (newdpi->current != lastdpi->current || force) {
         // Before we switch the current DPI stage, make sure the stage we are
         // switching to is both enabled and configured to the correct DPI.
