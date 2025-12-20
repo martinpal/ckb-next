@@ -32,6 +32,21 @@ int updatergb_mouse(usbdevice* kb, int force){
         return 0;
     lastlight->forceupdate = newlight->forceupdate = 0;
 
+    // M65 RGB Ultra uses HID protocol instead of standard NXP
+    if(kb->product == P_M65_RGB_ULTRA){
+        // RGB command: 08 06 00 09 00 00 00 RR GG BB (logo zone)
+        // For now, set logo zone from LED_MOUSE zone
+        uchar data_pkt[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x09, 0x00, 0x00, 0x00, 0 };
+        data_pkt[7] = newlight->r[LED_MOUSE];      // Logo R
+        data_pkt[8] = newlight->g[LED_MOUSE];      // Logo G
+        data_pkt[9] = newlight->b[LED_MOUSE];      // Logo B
+        // TODO: Add support for wheel zone (LED_MOUSE + 1)
+        if(!usbsend(kb, data_pkt, sizeof(data_pkt), 1))
+            return -1;
+        memcpy(lastlight, newlight, sizeof(lighting));
+        return 0;
+    }
+
     // The Dark Core has its own lighting protocol.
     if(IS_DARK_CORE_NXP(kb))
         return updatergb_wireless(kb, lastlight, newlight);

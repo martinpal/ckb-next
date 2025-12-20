@@ -13,6 +13,7 @@ static void hid_kb_translate(usbdevice* kb, int length, const unsigned char* urb
 static void hid_bragi_short_mouse_translate(usbinput* input, int length, const unsigned char* urbinput);
 static void hid_mouse_translate(usbinput* input, int length, const unsigned char* urbinput);
 static void m95_mouse_translate(usbinput* kbinput, int length, const unsigned char* urbinput);
+static void m65_ultra_mouse_translate(usbinput* input, int length, const unsigned char* urbinput);
 
 // Copies input from Corsair reports
 static inline void corsair_kbcopy(unsigned char* kbinput, const unsigned char* urbinput){
@@ -878,13 +879,24 @@ void process_input_urb(void* context, unsigned char* buffer, int urblen, ushort 
                         else
                             hid_mouse_translate(&targetkb->input, urblen, buffer);
                     }
+                } else if(kb->vendor == V_CORSAIR && kb->product == P_M65_RGB_ULTRA) {
+                    /* M65 RGB ULTRA: reports may use 0x00 for releases and 0x01/0x02
+                     * for presses. Always run the ULTRA-specific translator so that
+                     * button releases and other packets are handled consistently.
+                     */
+                    m65_ultra_mouse_translate(&kb->input, urblen, buffer);
                 } else if(firstbyte == MOUSE_IN) {
                     // If we're in bootloader mode, parse the simplified reports
                     // This is only tested against an M65 with bld version 3
                     if(kb->needs_fw_update)
                         hid_mouse_bld_translate(&kb->input, urblen - 1, buffer + 1);
-                    else
-                        hid_mouse_translate(&kb->input, urblen - 1, buffer + 1);
+                    else {
+                        // Special-case M65 RGB ULTRA: handle button bits only for now
+                        if(kb->vendor == V_CORSAIR && kb->product == P_M65_RGB_ULTRA)
+                            m65_ultra_mouse_translate(&kb->input, urblen, buffer);
+                        else
+                            hid_mouse_translate(&kb->input, urblen - 1, buffer + 1);
+                    }
                 } else if(firstbyte == CORSAIR_IN) { // Corsair Mouse Input
                     corsair_mousecopy(kb->input.keys, buffer);
                 } else if(firstbyte == 0x05 && urblen == 21) { // Seems to be on the Ironclaw RGB only
@@ -1201,6 +1213,80 @@ void m95_mouse_translate(usbinput* kbinput, int length, const unsigned char* urb
     kbinput->rel_x += (urbinput[3] << 8) | urbinput[2];
     kbinput->rel_y += (urbinput[5] << 8) | urbinput[4];
     kbinput->whl_rel_y = (signed char)urbinput[6];
+}
+
+static void m65_ultra_mouse_translate(usbinput* input, int length, const unsigned char* urbinput){
+    if(length <= 0 || !input || !urbinput)
+        return;
+
+    // M65 Ultra sends two packet types:
+    // - len=11: Boot mouse reports from EP 0x82 (button + movement data)
+    // - len=64: Control/response packets from EP 0x84 (not mouse input, ignore)
+    if(length != 11){
+        // Log non-standard packets to help debug DPI/Sniper buttons
+        if(length == 64){
+            static uchar last_pkt[64] = {0};
+            if(memcmp(urbinput, last_pkt, 64) != 0){
+                ckb_info("M65 Ultra len=64: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
+                         urbinput[0], urbinput[1], urbinput[2], urbinput[3],
+                         urbinput[4], urbinput[5], urbinput[6], urbinput[7],
+                         urbinput[8], urbinput[9], urbinput[10], urbinput[11],
+                         urbinput[12], urbinput[13], urbinput[14], urbinput[15]);
+                ckb_info("                  %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
+                         urbinput[16], urbinput[17], urbinput[18], urbinput[19],
+                         urbinput[20], urbinput[21], urbinput[22], urbinput[23],
+                         urbinput[24], urbinput[25], urbinput[26], urbinput[27],
+                         urbinput[28], urbinput[29], urbinput[30], urbinput[31]);
+                memcpy(last_pkt, urbinput, 64);
+            }
+        }
+        return;  // Ignore non-mouse packets
+    }
+
+    /* Buttons: byte 0 contains button bits (standard HID mouse)
+     * Bit 0 = LEFT (mouse1)
+     * Bit 1 = RIGHT (mouse2)
+     * Bit 2 = MIDDLE (mouse3)
+     * Bit 3 = Back (mouse4)
+     * Bit 4 = Forward (mouse5)
+     * Bits 5-7 = May be used for Sniper, DPI buttons, etc.
+     */
+    // Debug: Log when buttons beyond the first 5 are pressed
+    static uchar last_btn0 = 0, last_btn6 = 0;
+    if(urbinput[0] != last_btn0 || (length > 6 && urbinput[6] != last_btn6)){
+        ckb_info("M65 Ultra buttons: byte0=0x%02x byte6=0x%02x", urbinput[0], length > 6 ? urbinput[6] : 0);
+        last_btn0 = urbinput[0];
+        if(length > 6) last_btn6 = urbinput[6];
+    }
+
+    for(int bit = 0; bit < 8; bit++){
+        if(urbinput[0] & (1 << bit))
+            SET_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + bit);
+        else
+            CLEAR_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + bit);
+    }
+
+    /* Check byte 6 for additional buttons (some gaming mice use this) */
+    if(length > 6){
+        for(int bit = 0; bit < 8; bit++){
+            if(urbinput[6] & (1 << bit))
+                SET_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + 8 + bit);
+            else
+                CLEAR_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + 8 + bit);
+        }
+    }
+
+    /* Movement: 16-bit little-endian signed deltas at bytes 1-2 (X) and 3-4 (Y) */
+    if(length > 4){
+        short dx = (short)((urbinput[2] << 8) | urbinput[1]);
+        short dy = (short)((urbinput[4] << 8) | urbinput[3]);
+        input->rel_x += dx;
+        input->rel_y += dy;
+    }
+
+    /* Wheel: byte 5 (signed 8-bit) */
+    if(length > 5)
+        input->whl_rel_y = (signed char)urbinput[5];
 }
 
 #define BRAGI_MOUSE_BUTTONS 16

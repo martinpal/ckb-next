@@ -1388,6 +1388,13 @@ static QHash<QString, Key> getMap(KeyMap::Model model, KeyMap::Layout layout){
         map.remove("front");
         break;
     }
+    // M65 RGB Ultra - same as M65E for now
+    case KeyMap::M65U:{
+        map = getMap(KeyMap::M65, layout);
+        map["wheel"] = {nullptr,  "Wheel Light", "wheel", map["front"].x, map["front"].y, map["front"].width, map["front"].height, true, false};
+        map.remove("front");
+        break;
+    }
     case KeyMap::M95:{
         for(const Key* key = M95Keys; key < M95Keys + KEYCOUNT_M95; key++){
             Key translatedKey = *key;
@@ -1697,6 +1704,8 @@ KeyMap::Model KeyMap::getModel(const QString& name){
         return STRAFE_MK2;
     if(lower == "m65e")
         return M65E;
+    if(lower == "m65u")
+        return M65U;
     if(lower == "m95")
         return M95;
     if(lower == "ironclaw")
@@ -1788,6 +1797,8 @@ QString KeyMap::getModel(KeyMap::Model model){
         return "strafe_mk2";
     case M65E:
         return "m65e";
+    case M65U:
+        return "m65u";
     case M95:
         return "m95";
     case IRONCLAW:
@@ -1866,6 +1877,7 @@ int KeyMap::modelWidth(Model model){
     case M55:
     case M65:
     case M65E:
+    case M65U:
     case SABRE:
     case HARPOON:
     case GLAIVE:
@@ -1920,6 +1932,7 @@ int KeyMap::modelHeight(Model model){
     case M55:
     case M65:
     case M65E:
+    case M65U:
     case SABRE:
     case SCIMITAR:
     case HARPOON:
