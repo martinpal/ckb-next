@@ -1219,61 +1219,76 @@ static void m65_ultra_mouse_translate(usbinput* input, int length, const unsigne
     if(length <= 0 || !input || !urbinput)
         return;
 
-    // M65 Ultra sends two packet types:
-    // - len=11: Boot mouse reports from EP 0x82 (button + movement data)
-    // - len=64: Control/response packets from EP 0x84 (not mouse input, ignore)
-    if(length != 11){
-        // Log non-standard packets to help debug DPI/Sniper buttons
-        if(length == 64){
-            static uchar last_pkt[64] = {0};
-            if(memcmp(urbinput, last_pkt, 64) != 0){
-                ckb_info("M65 Ultra len=64: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
-                         urbinput[0], urbinput[1], urbinput[2], urbinput[3],
-                         urbinput[4], urbinput[5], urbinput[6], urbinput[7],
-                         urbinput[8], urbinput[9], urbinput[10], urbinput[11],
-                         urbinput[12], urbinput[13], urbinput[14], urbinput[15]);
-                ckb_info("                  %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
-                         urbinput[16], urbinput[17], urbinput[18], urbinput[19],
-                         urbinput[20], urbinput[21], urbinput[22], urbinput[23],
-                         urbinput[24], urbinput[25], urbinput[26], urbinput[27],
-                         urbinput[28], urbinput[29], urbinput[30], urbinput[31]);
-                memcpy(last_pkt, urbinput, 64);
-            }
+    // M65 Ultra sends three packet types:
+    // - len=11: Boot mouse reports from EP 0x82 (movement + buttons 0-4)
+    // - len=64, byte[1]=0x02: Button events from EP 0x84 (DPI/Sniper buttons)
+    // - len=64, other: Control/response packets (ignore)
+    if(length == 64){
+        // Debug logging for all len=64 packets
+        static uchar last_pkt[64] = {0};
+        if(memcmp(urbinput, last_pkt, 16) != 0){  // Only compare first 16 bytes to reduce noise
+            ckb_info("M65 Ultra len=64: [%02x %02x] byte2=0x%02x byte3=0x%02x",
+                     urbinput[0], urbinput[1], urbinput[2], urbinput[3]);
+            memcpy(last_pkt, urbinput, 64);
         }
-        return;  // Ignore non-mouse packets
+
+        // Handle len=64 button event packets (byte[1] = 0x02)
+        if(urbinput[1] == 0x02){
+            // In software mode, ALL buttons come through byte[2]:
+            // Bit 0 (0x01) = Left (button 0)
+            // Bit 1 (0x02) = Right (button 1)
+            // Bit 2 (0x04) = Middle (button 2)
+            // Bit 3 (0x08) = Back (button 3)
+            // Bit 4 (0x10) = Forward (button 4)
+            // Bit 5 (0x20) = DPI Up (button 6)
+            // Bit 6 (0x40) = DPI Down (button 7)
+            // Bit 7 (0x80) = Sniper (button 13)
+
+            // Standard mouse buttons (0-4)
+            for(int bit = 0; bit < 5; bit++){
+                if(urbinput[2] & (1 << bit))
+                    SET_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + bit);
+                else
+                    CLEAR_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + bit);
+            }
+
+            // DPI Up (button 6)
+            if(urbinput[2] & 0x20)
+                SET_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + 6);
+            else
+                CLEAR_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + 6);
+
+            // DPI Down (button 7)
+            if(urbinput[2] & 0x40)
+                SET_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + 7);
+            else
+                CLEAR_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + 7);
+
+            // Sniper (button 13)
+            if(urbinput[2] & 0x80)
+                SET_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + 13);
+            else
+                CLEAR_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + 13);
+        }
+        return;  // All len=64 packets handled, don't process as boot mouse report
     }
 
-    /* Buttons: byte 0 contains button bits (standard HID mouse)
-     * Bit 0 = LEFT (mouse1)
-     * Bit 1 = RIGHT (mouse2)
-     * Bit 2 = MIDDLE (mouse3)
-     * Bit 3 = Back (mouse4)
-     * Bit 4 = Forward (mouse5)
-     * Bits 5-7 = May be used for Sniper, DPI buttons, etc.
+    if(length != 11)
+        return;  // Only process len=11 boot mouse reports below
+
+    /* Buttons: byte 0 contains button bits (standard HID boot mouse)
+     * Bit 0 = LEFT (mouse1) = button 0
+     * Bit 1 = RIGHT (mouse2) = button 1
+     * Bit 2 = MIDDLE (mouse3) = button 2
+     * Bit 3 = Back (mouse4) = button 3
+     * Bit 4 = Forward (mouse5) = button 4
+     * Bits 5-7 = unused in boot mouse reports
      */
-    // Debug: Log when buttons beyond the first 5 are pressed
-    static uchar last_btn0 = 0, last_btn6 = 0;
-    if(urbinput[0] != last_btn0 || (length > 6 && urbinput[6] != last_btn6)){
-        ckb_info("M65 Ultra buttons: byte0=0x%02x byte6=0x%02x", urbinput[0], length > 6 ? urbinput[6] : 0);
-        last_btn0 = urbinput[0];
-        if(length > 6) last_btn6 = urbinput[6];
-    }
-
-    for(int bit = 0; bit < 8; bit++){
+    for(int bit = 0; bit < 5; bit++){
         if(urbinput[0] & (1 << bit))
             SET_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + bit);
         else
             CLEAR_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + bit);
-    }
-
-    /* Check byte 6 for additional buttons (some gaming mice use this) */
-    if(length > 6){
-        for(int bit = 0; bit < 8; bit++){
-            if(urbinput[6] & (1 << bit))
-                SET_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + 8 + bit);
-            else
-                CLEAR_KEYBIT(input->keys, MOUSE_BUTTON_FIRST + 8 + bit);
-        }
     }
 
     /* Movement: 16-bit little-endian signed deltas at bytes 1-2 (X) and 3-4 (Y) */

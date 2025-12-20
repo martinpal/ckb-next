@@ -45,9 +45,44 @@ int cmd_pollrate_legacy(usbdevice* kb, pollrate_t rate){
     return 0;
 }
 
+// M65 RGB Ultra initialization - uses different protocol than standard NXP mice
+static int setactive_m65_ultra(usbdevice* kb, int active){
+    clear_input_and_rgb(kb, active);
+
+    if(active){
+        // M65 RGB Ultra initialization sequence
+        // Enable software control mode with command: 08 01 03 00 02
+        uchar enable_sw_mode[MSG_SIZE] = { 0x08, 0x01, 0x03, 0x00, 0x02, 0 };
+
+        ckb_info("M65 RGB Ultra: Enabling software control mode");
+        if(!usbsend(kb, enable_sw_mode, MSG_SIZE, 1)){
+            ckb_warn("M65 RGB Ultra: Failed to enable software mode");
+            return -1;
+        }
+
+        ckb_info("M65 RGB Ultra: Software control mode enabled");
+    } else {
+        // Disable software mode - send 08 01 03 00 00
+        uchar disable_sw_mode[MSG_SIZE] = { 0x08, 0x01, 0x03, 0x00, 0x00, 0 };
+
+        ckb_info("M65 RGB Ultra: Disabling software control mode");
+        if(!usbsend(kb, disable_sw_mode, MSG_SIZE, 1)){
+            ckb_warn("M65 RGB Ultra: Failed to disable software mode");
+            return -1;
+        }
+    }
+
+    return 0;
+}
+
 int setactive_mouse(usbdevice* kb, int active){
     if(NEEDS_FW_UPDATE(kb))
         return 0;
+
+    // M65 RGB Ultra uses different initialization protocol
+    if(kb->product == P_M65_RGB_ULTRA)
+        return setactive_m65_ultra(kb, active);
+
     const int keycount = 20;
     uchar msg[2][MSG_SIZE] = {
         { CMD_SET, FIELD_SPECIAL, 0 },            // Disables or enables HW control for DPI and Sniper button

@@ -28,6 +28,15 @@ static const keypatch m95patch[] = {
 
 };
 
+// M65 RGB Ultra - same button layout as M95
+static const keypatch m65ultrapatch[] = {
+    { 211+20, "dpiup",  -1, KEY_CORSAIR },
+    { 212+20, "dpidn",  -1, KEY_CORSAIR },
+    { 218+20, "sniper", -1, KEY_CORSAIR },
+    { 237+20, "back",   LED_MOUSE, KEY_NONE },     // Logo LED
+    { 238+20, "wheel",  LED_MOUSE + 1, KEY_NONE }, // Wheel LED
+};
+
 static const keypatch icwpatch[] = {
     { 237+20, "back",  LED_MOUSE,     KEY_NONE },
     { 238+20, "wheel", LED_MOUSE + 1, KEY_NONE },
@@ -141,6 +150,7 @@ static const keypatches mappatches[] = {
     ADD_PATCH(V_CORSAIR, P_K68_NRGB,     k63patch),
     ADD_PATCH(V_CORSAIR, P_K63_NRGB,     k63patch),
     ADD_PATCH(V_CORSAIR, P_M55_RGB_PRO,  m55patch),
+    ADD_PATCH(V_CORSAIR, P_M65_RGB_ULTRA, m65ultrapatch),
     ADD_PATCH(V_CORSAIR, P_M95,          m95patch),
     ADD_PATCH(V_CORSAIR, P_IRONCLAW_W_U, icwpatch),
     ADD_PATCH(V_CORSAIR, P_HARPOON_WL_U, harpoonwlpatch),
