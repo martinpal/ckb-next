@@ -1,0 +1,158 @@
+================================================================================
+M65 RGB Ultra - Report Descriptor Capture - ANNOTATED
+================================================================================
+This capture shows USB device enumeration and HID report descriptor retrieval.
+This occurs when the device is first plugged in or during USB initialization.
+================================================================================
+
+CAPTURE OVERVIEW:
+This capture is MOSTLY USB control traffic (endpoint 0x80 and 0x00) with very
+little HID data. It represents the USB enumeration phase where the OS is:
+1. Discovering the device
+2. Reading USB descriptors
+3. Reading HID report descriptors
+4. Setting up the device interfaces
+
+The majority of frames (1-226) contain only endpoint numbers with no HID data,
+indicating control transfers and descriptor reads.
+
+================================================================================
+ENDPOINT ACTIVITY SUMMARY:
+================================================================================
+
+Endpoint 0x80 (Control IN):   ~150+ frames
+  - Standard USB control endpoint for device-to-host transfers
+  - Used for reading descriptors, device info, configurations
+  - No HID report data shown (descriptors are not extracted in this format)
+
+Endpoint 0x00 (Control OUT):  ~20 frames
+  - Default endpoint for host-to-device control transfers
+  - Used for setting configurations, interfaces, etc.
+
+Endpoint 0x81 (IN):           ~3 frames
+  - Unknown IN endpoint (keyboard HID on interface 0?)
+
+Endpoint 0x82 (IN):           ~6 frames with data
+  - BOOT MOUSE protocol endpoint (11-byte reports)
+  - Standard HID boot mouse for BIOS/boot compatibility
+
+Endpoint 0x83 (IN):           ~4 frames with data
+  - Unknown IN endpoint (possibly interface 2)
+
+Endpoint 0x84 (IN):           ~4 frames with data
+  - M65 Ultra CONTROL endpoint (our main protocol endpoint!)
+
+================================================================================
+FRAMES WITH ACTUAL HID DATA:
+================================================================================
+
+Frame 227 (0x84 IN):  00 00 00 00 00 00 00 00 ... [all zeros, 64 bytes]
+                      ** Endpoint 0x84 initialization/reset **
+                      ** All zeros = empty/idle state **
+
+Frame 229 (0x82 IN):  00 20 00 00 00 00 00 00 00 00 00
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                      │  │  │  │  │  └──┴──┴──┴──┴──── Wheel (0), padding
+                      │  │  └──┴──┴───────────────────── X/Y movement (0, 0)
+                      │  └─────────────────────────────── Buttons: 0x20 (bit 5 set)
+                      └────────────────────────────────── Report ID: 0x00
+
+                      ** BOOT MOUSE REPORT **
+                      ** Button bit 5 = Forward button or DPI button **
+                      ** This is from the boot protocol (endpoint 0x82) **
+
+Frame 231 (0x83 IN):  00 02 00 00 00 00 00 00 ... [64 bytes]
+                      ^^^^^^^^
+                      │  └───────────────────────────── Byte 1: 0x02
+                      └──────────────────────────────── Byte 0: 0x00
+
+                      ** Endpoint 0x83 data **
+                      ** Unknown purpose - byte pattern: 00 02 00 00... **
+                      ** Might be a status/state report **
+
+Frame 233 (0x82 IN):  00 00 00 01 00 00 00 00 00 00 00
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                      │  │  │  │  └──┴──┴──┴──┴──┴──── Wheel (0), padding
+                      │  │  └──┴────────────────────────── Y movement: 1 pixel
+                      │  └───────────────────────────────── Buttons: 0x00 (released)
+                      └──────────────────────────────────── Report ID: 0x00
+
+                      ** BOOT MOUSE REPORT **
+                      ** Small Y movement (1 pixel) **
+                      ** Likely mouse was moved during capture **
+
+================================================================================
+INTERPRETATION:
+================================================================================
+
+This capture shows the USB ENUMERATION process, not the M65 Ultra protocol.
+
+During USB enumeration, the OS:
+1. Sends control requests on EP 0x80/0x00 to:
+   - Get device descriptor
+   - Get configuration descriptor
+   - Get string descriptors
+   - Get HID report descriptors (for all 3 interfaces)
+   - Set configuration
+   - Set interfaces
+
+2. The M65 Ultra has multiple HID interfaces:
+   - Interface 0: Keyboard/consumer control (EP 0x81)
+   - Interface 1: M65 control protocol (EP 0x84 IN, 0x04 OUT)
+   - Interface 2: Boot mouse (EP 0x82 IN)
+   - Interface 3: Unknown (EP 0x83 IN)
+
+3. The few HID reports captured show:
+   - EP 0x84: Empty (initialization state)
+   - EP 0x82: Boot mouse reports (button press + mouse movement)
+   - EP 0x83: Unknown status data
+
+================================================================================
+RELEVANCE TO RGB IMPLEMENTATION:
+================================================================================
+
+This capture is NOT directly relevant to RGB implementation because:
+
+1. No M65 protocol commands (08 XX ...) are present
+2. Only shows USB enumeration, not application-level protocol
+3. No OUT endpoint 0x04 traffic (where we send commands)
+
+However, it DOES confirm:
+✓ Endpoint 0x84 exists and is used for IN transfers
+✓ Endpoint 0x82 is the boot mouse (11-byte HID reports)
+✓ Device has multiple interfaces (keyboard, control, boot mouse)
+✓ M65 protocol uses 64-byte packets on EP 0x84
+
+This explains why our usbsend() uses endpoint 4 OUT (0x04) and why we should
+be reading responses from endpoint 0x84 IN (132 = 0x84).
+
+================================================================================
+KEY TAKEAWAY:
+================================================================================
+
+This capture confirms the USB endpoint structure:
+  - 0x04 (OUT): Host → M65 Ultra commands
+  - 0x84 (IN):  M65 Ultra → Host responses
+  - 0x82 (IN):  Boot mouse HID reports (11 bytes)
+  - 0x83 (IN):  Unknown purpose
+
+Our ckb-next code correctly uses endpoint 4 for OUT, but we may not be
+properly reading responses from endpoint 0x84. This could be why RGB commands
+appear to be sent successfully but have no effect - we might be missing
+error responses or need to wait for ACKs.
+
+================================================================================
+RECOMMENDATION:
+================================================================================
+
+Add response reading to led_mouse.c:
+
+After sending RGB command on EP 0x04:
+1. Read response from EP 0x84
+2. Check byte 0 = 0x00 (success)
+3. Check byte 1 = 0x06 (echo of RGB command)
+4. If not, log error with full response bytes
+
+This will help debug why RGB isn't working.
+
+================================================================================

@@ -1,0 +1,61 @@
+================================================================================
+M65 RGB Ultra - Hardware Logo Red Capture - ANNOTATED
+================================================================================
+
+EP    Frame  Data
+--------------------------------------------------------------------------------
+0x80  1      [Control/Setup endpoint - no HID data]
+0x80  2      [Control/Setup endpoint - no HID data]
+0x80  3      [Control/Setup endpoint - no HID data]
+0x80  4      [Control/Setup endpoint - no HID data]
+0x00  5      [Default endpoint - no HID data]
+0x00  6      [Default endpoint - no HID data]
+
+0x04  7      08 06 00 09 00 00 00 4d 40 00 00 00 00 02 00 ...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+             │  │  │  │  │  │  │  │  │  └─┴──┴──┴──┴──── Mode byte 13=0x02 (LOGO zone in HW mode)
+             │  │  │  │  │  │  │  └──┴──┴──────────────── Unknown (40 00 00 00 00)
+             │  │  │  │  │  │  └───────────────────────── 0x4D = 77 decimal (unknown - possibly mode/effect?)
+             │  │  │  │  └──┴──┴─────────────────────────── Unknown (00 00 00)
+             │  │  └──┴──────────────────────────────────── Zone: 0x09 (used for both logo and wheel!)
+             │  └─────────────────────────────────────────── Subcommand: 0x06 (RGB/Lighting)
+             └────────────────────────────────────────────── Command: 0x08 (M65 Ultra protocol)
+
+             ** SET LOGO RGB IN HARDWARE MODE **
+             ** Different format than software mode! **
+             ** Byte 13 = 0x02 indicates LOGO zone **
+
+0x04  8      [Empty write - command end marker]
+
+0x84  9      00 06 00 00 00 00 00 00 ...
+             ** RESPONSE: RGB command acknowledged **
+
+0x84  10     [Empty read - response end marker]
+
+================================================================================
+COMPARISON: Hardware vs Software Mode RGB Commands
+================================================================================
+
+SOFTWARE MODE (logo red):
+  08 06 00 09 00 00 00 FF 00 00 ...
+                       └──┴──┴── RGB values directly at bytes 7-9
+
+HARDWARE MODE (logo red):
+  08 06 00 09 00 00 00 4D 40 00 00 00 00 02 00 ...
+                       └──┴──────────────────┴─── Different format
+                                              └── Zone indicator at byte 13
+
+KEY DIFFERENCE:
+- Software mode: RGB values at bytes 7-9
+- Hardware mode: Uses different encoding with zone at byte 13
+  * 0x02 = Logo zone
+  * 0x00 = Wheel zone (see HardwareWheelRed)
+
+The value 0x4D at byte 7 might be:
+- An effect/mode selector
+- A brightness value
+- Part of a different RGB encoding scheme
+
+This suggests HARDWARE mode uses profile-based RGB that persists in device
+memory, while SOFTWARE mode uses direct RGB control.
+================================================================================

@@ -1,0 +1,222 @@
+================================================================================
+M65 RGB Ultra - iCUE Handshake Capture - ANNOTATED
+================================================================================
+This is a complete initialization sequence when iCUE connects to the mouse.
+================================================================================
+
+PHASE 1: DEVICE IDENTIFICATION (Frames 11-30)
+--------------------------------------------------------------------------------
+
+Frame 11 (0x04 OUT):  08 02 11 00 ...
+                      │  │  └───────── Query ID: 0x11 (Vendor ID)
+                      │  └──────────── Subcommand: 0x02 (Query/Get)
+                      └─────────────── Command: 0x08
+Frame 13 (0x84 IN):   00 02 00 1c 1b ...
+                      │  │  └──┴───── Response: 0x1B1C (Corsair vendor ID)
+                      │  └──────────── Echo: 0x02
+                      └─────────────── Status: 0x00 (success)
+** GET VENDOR ID → 0x1B1C (Corsair) **
+
+Frame 15 (0x04 OUT):  08 02 12 00 ...
+                      ** Query ID: 0x12 (Product ID) **
+Frame 17 (0x84 IN):   00 02 00 9e 1b ...
+                      ** Response: 0x1B9E (M65 RGB Ultra) **
+
+Frame 19 (0x04 OUT):  08 02 03 00 ...
+                      ** Query ID: 0x03 (Device Mode/State) **
+Frame 21 (0x84 IN):   00 02 00 01 00 ...
+                      ** Response: 0x01 (Hardware mode) **
+
+Frame 23 (0x04 OUT):  08 02 13 00 ...
+                      ** Query ID: 0x13 (Firmware version + poll rate) **
+Frame 25 (0x84 IN):   00 02 00 01 12 2a ...
+                      │  │  └──┴──┴──── FW: 0x0112 (v1.18), Poll: 0x2A
+                      ** Firmware: 0x0112, Poll rate info **
+
+Frame 27 (0x04 OUT):  08 02 14 00 ...
+                      ** Query ID: 0x14 (Device capabilities) **
+Frame 29 (0x84 IN):   00 02 00 00 08 09 00 ...
+                      ** Response: Capabilities data **
+
+================================================================================
+PHASE 2: ENABLE SOFTWARE CONTROL MODE (Frame 31-34)
+--------------------------------------------------------------------------------
+
+Frame 31 (0x04 OUT):  08 01 03 00 02 00 ...
+                      │  │  │  │  └───── Value: 0x02 (Software mode)
+                      │  │  │  └──────── Parameter: 0x00
+                      │  │  └─────────── Target: 0x03 (Mode setting)
+                      │  └────────────── Subcommand: 0x01 (Set)
+                      └───────────────── Command: 0x08
+
+                      ** CRITICAL: ENABLE SOFTWARE CONTROL MODE **
+                      ** This switches device from HW to SW control **
+
+Frame 33 (0x84 IN):   00 01 00 00 ...
+                      ** ACK: Software mode enabled **
+
+Frame 35 (0x82 IN):   00 00 00 00 00 00 00 00 00 00 00
+                      ** Boot mouse report (endpoint 0x82) **
+                      ** Confirms mouse is now in software mode **
+
+Frame 37 (0x83 IN):   00 02 00 00 ...
+                      ** Endpoint 0x83 response **
+
+================================================================================
+PHASE 3: RE-QUERY DEVICE IN SOFTWARE MODE (Frames 39-66)
+--------------------------------------------------------------------------------
+
+Frame 39-45:  ** Re-query Vendor/Product ID (same as before) **
+
+Frame 47 (0x04 OUT):  08 02 03 00 ...
+Frame 49 (0x84 IN):   00 02 00 02 00 ...
+                                  └──── Mode: 0x02 (NOW in software mode!)
+                      ** Confirm device is in software mode **
+
+Frame 51 (0x04 OUT):  08 02 01 00 ...
+                      ** Query 0x01: Unknown **
+Frame 53 (0x84 IN):   00 02 00 05 00 ...
+
+Frame 67 (0x04 OUT):  08 02 96 00 ...
+                      ** Query 0x96: Unknown **
+
+Frame 71 (0x04 OUT):  08 02 02 00 ...
+                      ** Query 0x02: Possibly battery/power **
+Frame 73 (0x84 IN):   00 02 00 e8 03 00 ...
+                      ** Response: 0x03E8 = 1000 decimal **
+
+================================================================================
+PHASE 4: FIRST RGB COMMAND (Frame 83 - MYSTERIOUS!)
+--------------------------------------------------------------------------------
+
+Frame 83 (0x04 OUT):  08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00 ...
+                      │  │  │  │  │  │  │  └──┴──┴──────┴──┴──┴──┴──────
+                      │  │  │  │  │  │  │     RGB data: Multiple values!
+                      │  │  │  │  │  │  │     01 01 01 (white?) 00 00 01 01 01
+                      │  │  │  │  │  │  └──── ?
+                      │  │  │  │  └──┴──┴───── Unknown
+                      │  │  │  └────────────── Zone: 0x08 (NOT 0x09!)
+                      │  │  └───────────────── Padding
+                      │  └──────────────────── Subcommand: 0x06 (RGB)
+                      └─────────────────────── Command: 0x08
+
+                      ** FIRST RGB COMMAND - Zone 0x08 **
+                      ** Format different from simple captures! **
+                      ** Multiple RGB triplets? Init sequence? **
+
+Frame 85 (0x84 IN):   00 06 00 00 ...
+                      ** ACK **
+
+Frame 87 (0x04 OUT):  08 05 01 00 ...
+                      │  │  └───────── Parameter: 0x01
+                      │  └──────────── Subcommand: 0x05 (Unknown - setup?)
+                      └─────────────── Command: 0x08
+                      ** Unknown command 0x05 - might be related to RGB **
+
+================================================================================
+PHASE 5: MULTIPLE RGB COMMANDS (Frames 473, 629, 633, 637)
+--------------------------------------------------------------------------------
+
+Frame 473 (0x04 OUT): 08 06 00 09 00 00 00 f0 00 00 70 00 ff 00 ...
+                      │  │  │  │  │  │  │  └──┴──┴──┴──┴─────────
+                      │  │  │  │  │  │  │     Complex RGB data:
+                      │  │  │  │  │  │  │     f0 00 00 70 00 ff
+                      │  │  │  │  │  │  │     This is NOT simple R G B!
+                      │  │  │  │  └──┴──┴───── Unknown
+                      │  │  │  └────────────── Zone: 0x09 (Logo/standard)
+                      │  │  └───────────────── Padding
+                      │  └──────────────────── Subcommand: 0x06 (RGB)
+                      └─────────────────────── Command: 0x08
+
+                      ** RGB COMMAND - Zone 0x09 **
+                      ** Values: f0 00 00 70 00 ff **
+                      ** NOT standard RGB format! **
+
+Frame 629 (0x04 OUT): 08 06 00 09 00 00 00 f0 00 00 70 00 ff 00 ...
+                      ** SAME as frame 473 - repeated command? **
+
+Frame 633 (0x04 OUT): 08 06 00 09 00 00 00 f0 00 00 70 00 00 00 ...
+                      ** SIMILAR but last RGB byte changed: ff → 00 **
+
+Frame 637 (0x04 OUT): 08 06 00 09 00 00 00 f0 00 00 70 00 00 00 ...
+                      ** SAME as frame 633 **
+
+================================================================================
+CRITICAL OBSERVATIONS:
+================================================================================
+
+1. **TWO DIFFERENT RGB FORMATS DETECTED:**
+
+   Format A (Simple - from SoftLogoRed.pcapng):
+     08 06 00 09 00 00 00 RR GG BB
+     - Direct RGB values at bytes 7-9
+     - Simple and straightforward
+     - THIS WORKS in isolated captures
+
+   Format B (Complex - from iCue Handshake):
+     08 06 00 09 00 00 00 f0 00 00 70 00 ff
+     - NOT direct RGB at bytes 7-9
+     - Values: 0xF0 0x00 0x00 0x70 0x00 0xFF
+     - Meaning unknown - possibly:
+       * Mode/effect parameters
+       * Encoded RGB (brightness + hue?)
+       * Multi-zone RGB in one command
+
+2. **ZONE IDENTIFIER CONFUSION:**
+   - Frame 83 uses zone 0x08
+   - Frames 473+ use zone 0x09
+   - Simple captures use zone 0x09
+   - Hardware mode uses zone 0x09 with byte 13 as actual zone
+
+3. **WHY ISN'T OUR CODE WORKING?**
+
+   Our code sends:
+     08 06 00 09 00 00 00 RR GG BB (Format A - simple)
+
+   iCue sometimes sends:
+     08 06 00 09 00 00 00 f0 00 00 70 00 ff (Format B - complex)
+
+   BUT the simple format (Format A) DID work in the isolated capture!
+
+   POSSIBLE ISSUES:
+   a) Missing prerequisite command (like frame 87: 08 05 01 00)
+   b) Need to be in a specific state/mode first
+   c) RGB is disabled until某某 condition is met
+   d) The complex format might be required for persistent RGB
+
+4. **COMMAND 08 05 APPEARS BEFORE RGB:**
+   Frame 87: 08 05 01 00 ... (appears after first RGB command)
+   This might be "commit RGB" or "enable RGB mode"
+
+5. **RECOMMENDED NEXT STEPS:**
+   - Try sending 08 05 01 00 before RGB commands
+   - Verify software mode is truly active (query 08 02 03 should return 02)
+   - Try the complex RGB format from frame 473
+   - Check if there's a sequence requirement
+
+================================================================================
+COMMAND REFERENCE:
+================================================================================
+
+08 01 XX YY ZZ     - SET command
+  └─ 03 00 02      - Set mode to software (0x02)
+
+08 02 XX           - QUERY/GET command
+  └─ 11            - Get vendor ID
+  └─ 12            - Get product ID
+  └─ 03            - Get current mode
+  └─ 13            - Get firmware version
+  └─ 14            - Get capabilities
+  └─ 96            - Unknown query
+  └─ 02            - Possibly battery/power
+
+08 05 XX           - UNKNOWN (setup/commit?)
+  └─ 01 00         - Seen before RGB commands
+
+08 06 ZZ ... RGB   - RGB/Lighting command
+  └─ Zone at byte 3 (0x08 or 0x09)
+  └─ RGB data starts at byte 7 (format varies!)
+
+08 0D XX           - UNKNOWN command (seen in DPI capture)
+
+================================================================================

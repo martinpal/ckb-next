@@ -1,0 +1,59 @@
+================================================================================
+M65 RGB Ultra - Hardware Wheel Red Capture - ANNOTATED
+================================================================================
+
+EP    Frame  Data
+--------------------------------------------------------------------------------
+0x80  1      [Control/Setup endpoint - no HID data]
+0x80  2      [Control/Setup endpoint - no HID data]
+0x80  3      [Control/Setup endpoint - no HID data]
+0x80  4      [Control/Setup endpoint - no HID data]
+0x00  5      [Default endpoint - no HID data]
+0x00  6      [Default endpoint - no HID data]
+
+0x04  7      08 06 00 09 00 00 00 4d 40 00 00 00 00 00 00 ...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+             │  │  │  │  │  │  │  │  │  └─┴──┴──┴──┴──── Mode byte 13=0x00 (WHEEL zone in HW mode)
+             │  │  │  │  │  │  │  └──┴──┴──────────────── Unknown (40 00 00 00 00)
+             │  │  │  │  │  │  └───────────────────────── 0x4D = 77 decimal (same as logo - mode?)
+             │  │  │  │  └──┴──┴─────────────────────────── Unknown (00 00 00)
+             │  │  └──┴──────────────────────────────────── Zone: 0x09 (SAME as logo!)
+             │  └─────────────────────────────────────────── Subcommand: 0x06 (RGB/Lighting)
+             └────────────────────────────────────────────── Command: 0x08 (M65 Ultra protocol)
+
+             ** SET WHEEL RGB IN HARDWARE MODE **
+             ** Byte 13 = 0x00 indicates WHEEL zone **
+
+0x04  8      [Empty write - command end marker]
+
+0x84  9      00 06 00 00 00 00 00 00 ...
+             ** RESPONSE: RGB command acknowledged **
+
+0x84  10     [Empty read - response end marker]
+
+================================================================================
+HARDWARE MODE ZONE ENCODING:
+================================================================================
+
+Both logo and wheel use the SAME zone identifier (0x09) in byte 3!
+The actual zone is determined by byte 13:
+
+  Byte 13 = 0x02  →  LOGO zone
+  Byte 13 = 0x00  →  WHEEL zone
+
+Command structure for HARDWARE mode RGB:
+  08 06 00 09 00 00 00 4D 40 00 00 00 00 ZZ 00 ...
+                       └──┴──────────────┴─────── Effect/mode (0x4D 0x40...)
+                                           └────── Zone selector
+
+This is COMPLETELY DIFFERENT from software mode where:
+- Zone might be at byte 3 (0x08 vs 0x09)
+- RGB values are direct at bytes 7-9
+
+CONCLUSION:
+The M65 RGB Ultra has TWO completely different RGB protocols:
+1. SOFTWARE mode: Direct RGB control (08 06 00 ZZ 00 00 00 RR GG BB)
+2. HARDWARE mode: Profile-based RGB (08 06 00 09 00 00 00 4D 40... ZZ)
+
+We need to use SOFTWARE mode protocol for ckb-next!
+================================================================================

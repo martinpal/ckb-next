@@ -1,0 +1,421 @@
+================================================================================
+M65 RGB ULTRA PROTOCOL - COMPREHENSIVE SUMMARY (RECONCILED)
+================================================================================
+Based on complete analysis of all Wireshark captures with discrepancies resolved
+Version 2.0 - All conflicts reconciled
+================================================================================
+
+PROTOCOL STRUCTURE:
+================================================================================
+
+All commands follow this format:
+  08 CC PP ...data...
+
+  Byte 0: 0x08 = M65 Ultra protocol header
+  Byte 1: CC = Command/subcommand
+  Byte 2+: PP = Parameters and data
+
+Responses follow:
+  00 CC ...response_data...
+
+  Byte 0: 0x00 = Success status
+  Byte 1: CC = Echo of command
+  Byte 2+: Response data
+
+================================================================================
+COMMAND MAP:
+================================================================================
+
+08 01 TT VV VV...  - SET command
+  Examples:
+    08 01 03 00 02   - Set mode to software (target 0x03, value 0x02)
+    08 01 21 00 20 03 - Set DPI param 0x21 to 800 (0x0320)
+
+08 02 QQ           - QUERY/GET command
+  08 02 11         - Get vendor ID → returns 0x1B1C
+  08 02 12         - Get product ID → returns 0x1B9E
+  08 02 03         - Get mode → 0x01=HW, 0x02=SW
+  08 02 13         - Get firmware + poll rate
+  08 02 14         - Get capabilities
+
+08 05 PP VV        - COMMIT/APPLY command
+  08 05 01 00      - Commit/apply settings
+  08 05 01 01      - Commit variant (seen with DPI)
+  TIMING: Appears AFTER configuration commands, not before
+  PURPOSE: Commits/applies pending changes to device
+
+08 06 ...          - RGB/LIGHTING command (THREE formats!)
+
+  Format 1: Simple Direct RGB (SOFTWARE MODE ONLY)
+    08 06 00 ZZ 00 00 00 RR GG BB
+    - Byte 2: 0x00 = Direct mode
+    - Byte 3: Zone ID (0x08 or 0x09)
+    - Bytes 4-6: 0x00 0x00 0x00 (padding)
+    - Bytes 7-9: R G B color values (0x00-0xFF)
+
+    CONFIRMED ZONES:
+      0x09 = Logo (confirmed from SoftLogoRed.pcapng)
+      0x08 = Wheel (suspected from iCue frame 83, NOT confirmed)
+
+    Example: 08 06 00 09 00 00 00 FF 00 00 (logo red)
+
+    STATUS: This format appears in SoftLogoRed capture and SHOULD work
+           But currently NOT working in ckb-next!
+
+  Format 2: Unknown Mode RGB (seen in iCue Handshake)
+    08 06 00 ZZ 00 00 00 ...complex_data...
+    - Byte 2: 0x00 (same as simple)
+    - Byte 3: Zone ID (0x08 in frame 83, 0x09 in frame 473)
+    - Bytes 7+: NOT simple RGB! Pattern varies:
+      * Frame 83: 01 01 01 00 00 01 01 01 00 (multiple RGB triplets?)
+      * Frame 473: f0 00 00 70 00 ff (encoded RGB? mode+RGB?)
+
+    PURPOSE: Unknown - might be initialization, effects, or dual-zone
+
+    STATUS: Meaning unclear, not for basic RGB control
+
+  Format 3: Profile/Batch Configuration (seen in SniperDPI)
+    08 06 01 ID 00 00 00 ...TLV_data...
+    - Byte 2: 0x01 = Profile/batch mode
+    - Byte 3: Profile/zone ID (0x8E in DPI capture)
+    - Bytes 7+: TLV-encoded configuration data
+
+    PURPOSE: Profile-based RGB with persistence
+
+    STATUS: Complex, used for full profile configuration
+
+08 07 MM ID ...    - DPI CONFIGURATION command
+  08 07 01 00 ...  - DPI stages batch config
+  08 07 01 2d ...  - Sniper DPI config
+
+  Contains TLV entries for each DPI stage:
+    Type 0x27/0x28: Stage 1 X/Y DPI
+    Type 0x29/0x2A: Stage 2 X/Y DPI
+    Type 0x2B/0x2C: Stage 3 X/Y DPI
+    Type 0x2D/0x2E: Sniper X/Y DPI
+    Type 0x34: Sniper LED color (appears as 00 FF FF 00 for yellow)
+
+08 08 ...          - STATUS QUERY
+  Returns configuration state
+
+08 09 PP           - UNKNOWN
+  Seen in DPI configuration sequences
+
+08 0B ...          - UNKNOWN
+  Seen in DPI capture
+
+08 0D PP ...       - UNKNOWN
+  Seen frequently in DPI sequences
+  Might be related to validation or mode switching
+
+================================================================================
+HARDWARE MODE vs SOFTWARE MODE RGB:
+================================================================================
+
+HARDWARE MODE (Profile-based, persists in device):
+  Command: 08 06 00 09 00 00 00 4D 40 00 00 00 00 ZZ 00 ...
+  - Byte 3: Always 0x09 (generic RGB command indicator)
+  - Bytes 7-12: Mode/effect parameters (0x4D 0x40 pattern)
+  - Byte 13: Actual zone selector
+    * 0x02 = Logo zone
+    * 0x00 = Wheel zone
+
+  This format stores RGB in device profiles (survives reboots).
+  NOT suitable for ckb-next real-time control!
+
+SOFTWARE MODE (Direct control, temporary):
+  Command: 08 06 00 ZZ 00 00 00 RR GG BB
+  - Byte 3: Direct zone ID
+    * 0x09 = Logo (CONFIRMED)
+    * 0x08 = Wheel (SUSPECTED, not confirmed)
+  - Bytes 7-9: Direct R G B values
+
+  This format provides real-time RGB control.
+  THIS is what ckb-next should use!
+
+CRITICAL UNKNOWN:
+  We have NO capture showing wheel RGB in software mode!
+  Our code assumes wheel = zone 0x08 based on iCue frame 83,
+  but that frame uses the complex/unknown format, not simple RGB.
+
+  ASSUMPTION: Wheel = 0x08, Logo = 0x09 (needs verification)
+
+================================================================================
+INITIALIZATION SEQUENCE:
+================================================================================
+
+Based on iCue handshake capture, the sequence is:
+
+1. Query device identity (can be skipped if already known):
+   08 02 11  → Get vendor (0x1B1C)
+   08 02 12  → Get product (0x1B9E)
+   08 02 13  → Get firmware
+   08 02 14  → Get capabilities
+
+2. Check current mode:
+   08 02 03  → Get mode (0x01 = HW, 0x02 = SW)
+
+3. Enable software control mode:
+   08 01 03 00 02  → Set to software mode
+   CRITICAL: Wait for ACK (00 01 00 00...)
+
+   After this command:
+   - Device switches to software control
+   - Boot mouse endpoint (0x82) may send a packet
+   - DPI/Sniper buttons become controllable
+   - RGB becomes controllable (in theory!)
+
+4. Verify software mode active:
+   08 02 03  → Should now return 0x02 (SW mode)
+
+5. RGB initialization (POSSIBLY MISSING IN OUR CODE):
+   iCue handshake shows frame 83:
+   08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00
+
+   This might be RGB initialization or dual-zone setup.
+   Purpose unclear but appears BEFORE simple RGB commands.
+
+6. Possibly commit/apply:
+   08 05 01 00 appears after RGB in handshake (frame 87)
+
+   This might commit the RGB changes to make them active.
+
+================================================================================
+WHY RGB ISN'T WORKING - UPDATED ANALYSIS:
+================================================================================
+
+WHAT WE KNOW:
+✓ Software mode IS enabled (08 01 03 00 02) - daemon does this
+✓ RGB commands ARE being sent (08 06 00 ZZ 00 00 00 RR GG BB)
+✓ Mouse ACKs the commands (00 06 00 00...) - daemon sees this in logs
+✗ BUT: No visible RGB change on the mouse!
+
+POSSIBLE ROOT CAUSES (prioritized):
+
+1. **MISSING COMMIT COMMAND** (Most Likely)
+   - We send RGB but never commit with 08 05 01 00
+   - iCue handshake shows 08 05 01 00 after RGB (frame 87)
+   - Mouse might buffer RGB changes until commit
+
+   FIX: Send 08 05 01 00 after RGB commands
+
+2. **MISSING INITIALIZATION** (Likely)
+   - iCue sends complex RGB command first (frame 83)
+   - This might initialize RGB subsystem
+   - We skip straight to simple RGB
+
+   FIX: Send 08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00 once at startup
+
+3. **WRONG ZONE FOR WHEEL** (Possible)
+   - We assume wheel = 0x08 without confirmation
+   - Might need to be 0x09 with different byte later
+   - Or might not exist in software mode
+
+   FIX: Try different zones, or skip wheel for now
+
+4. **NOT READING RESPONSES** (Possible)
+   - We send but might not properly read ACKs
+   - ACK might contain error codes we're ignoring
+   - Endpoint 0x84 responses might indicate failure
+
+   FIX: Add proper response reading and error checking
+
+5. **TIMING ISSUE** (Less Likely)
+   - Need delay between commands
+   - Need to wait for ACK before next command
+
+   FIX: Add delays, wait for responses
+
+6. **REQUIRES COMPLEX FORMAT** (Unlikely)
+   - Simple format might not work in all contexts
+   - Might need Format 2 or Format 3
+
+   BUT: SoftLogoRed capture proves simple format CAN work!
+
+================================================================================
+CRITICAL DISCOVERY - THE "COMMIT" PATTERN:
+================================================================================
+
+Looking at command sequences in captures:
+
+SniperDPI capture pattern:
+  08 06 01 8e ... (RGB profile data)
+  08 07 01 00 ... (DPI config)
+  08 07 01 2d ... (More DPI)
+  08 05 01 01     (COMMIT!)
+
+iCue Handshake pattern:
+  08 06 00 08 ... (RGB init?)
+  08 05 01 00     (COMMIT!)
+  ...later...
+  08 06 00 09 ... (RGB command)
+  (no visible commit, but might be off-screen)
+
+HYPOTHESIS:
+The M65 Ultra uses a "configure-then-commit" model:
+1. Send one or more configuration commands (08 06, 08 07, etc.)
+2. Send 08 05 to commit/apply all pending changes
+3. Changes only become active after commit
+
+OUR CODE NEVER SENDS 08 05!
+
+This is likely THE reason RGB isn't working!
+
+================================================================================
+RECOMMENDED FIXES (in priority order):
+================================================================================
+
+FIX #1: ADD COMMIT COMMAND (Highest Priority)
+  In led_mouse.c, after sending both wheel and logo RGB:
+
+  // Send wheel RGB
+  if(!usbsend(kb, wheel_pkt, sizeof(wheel_pkt), 1))
+      return -1;
+
+  // Send logo RGB
+  if(!usbsend(kb, logo_pkt, sizeof(logo_pkt), 1))
+      return -1;
+
+  // COMMIT changes
+  uchar commit_pkt[MSG_SIZE] = { 0x08, 0x05, 0x01, 0x00, 0 };
+  if(!usbsend(kb, commit_pkt, sizeof(commit_pkt), 1))
+      return -1;
+
+FIX #2: ADD RGB INITIALIZATION (High Priority)
+  In setactive_m65_ultra() or first RGB update, send:
+
+  uchar rgb_init[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00,
+                                0x01, 0x01, 0x01, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0 };
+  usbsend(kb, rgb_init, sizeof(rgb_init), 1);
+
+  // Then commit
+  uchar commit_pkt[MSG_SIZE] = { 0x08, 0x05, 0x01, 0x00, 0 };
+  usbsend(kb, commit_pkt, sizeof(commit_pkt), 1);
+
+FIX #3: VERIFY RESPONSE READING (Medium Priority)
+  Make sure usbsend() properly reads responses from 0x84
+  Check response bytes for errors:
+  - Byte 0 should be 0x00 (success)
+  - Byte 1 should echo command (0x06 for RGB, 0x05 for commit)
+  - If byte 0 != 0x00, log full response as error
+
+FIX #4: TRY WHEEL ZONE 0x09 (Medium Priority)
+  If wheel still doesn't work, try zone 0x09:
+
+  uchar wheel_pkt[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x09, 0x00, 0x00, 0x00,
+                                newlight->r[LED_MOUSE + 1],
+                                newlight->g[LED_MOUSE + 1],
+                                newlight->b[LED_MOUSE + 1], 0 };
+
+================================================================================
+DPI IMPLEMENTATION (For Future):
+================================================================================
+
+DPI uses command 08 07 with TLV-encoded data.
+
+To set DPI stages (example: 400/800/1600):
+  08 07 01 00 [TLV data]
+    27 00 20 03 00 00  (stage 1 X: 800)
+    28 00 20 03 00 00  (stage 1 Y: 800)
+    29 00 40 06 00 00  (stage 2 X: 1600)
+    2a 00 40 06 00 00  (stage 2 Y: 1600)
+    2b 00 ... (stage 3)
+    2c 00 ...
+
+To set sniper DPI (example: 400):
+  08 07 01 2d [TLV data]
+    00 90 01 00 00  (400 in little-endian 16-bit)
+    2e 00 90 01 00 00  (Y: 400)
+
+Then MUST commit:
+  08 05 01 01
+
+The commit is CRITICAL - without it, DPI changes won't apply!
+
+================================================================================
+TESTING SCRIPT RECOMMENDATION:
+================================================================================
+
+Create test script that tries:
+
+Test 1: Current approach + commit
+  08 01 03 00 02  (enable SW mode)
+  08 06 00 09 00 00 00 FF 00 00  (logo red)
+  08 05 01 00  (COMMIT)
+  → Check if logo turns red
+
+Test 2: With RGB init + commit
+  08 01 03 00 02  (enable SW mode)
+  08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00  (RGB init)
+  08 05 01 00  (commit init)
+  08 06 00 09 00 00 00 00 FF 00  (logo green)
+  08 05 01 00  (commit green)
+  → Check if logo turns green
+
+Test 3: Wheel zone 0x08
+  08 06 00 08 00 00 00 FF 00 00  (wheel red)
+  08 05 01 00  (commit)
+  → Check if wheel turns red
+
+Test 4: Wheel zone 0x09 (if 0x08 fails)
+  08 06 00 09 00 00 00 FF 00 00  (zone 0x09 red)
+  08 05 01 00  (commit)
+  → Check what changes (logo? wheel? both?)
+
+Each test should:
+- Read response after each command
+- Log request and response bytes
+- Wait for visual confirmation
+- Take photo/screenshot if possible
+
+================================================================================
+ZONE ID REFERENCE (Reconciled):
+================================================================================
+
+SOFTWARE MODE (Direct RGB):
+  0x08 = Wheel (SUSPECTED - from iCue frame 83, but uses complex format)
+  0x09 = Logo (CONFIRMED - from SoftLogoRed.pcapng)
+
+HARDWARE MODE (Profile RGB):
+  Byte 3: Always 0x09 (command indicator)
+  Byte 13: Actual zone
+    0x00 = Wheel (CONFIRMED - from HardwareWheelRed.pcapng)
+    0x02 = Logo (CONFIRMED - from HardwareLogoRed.pcapng)
+
+UNKNOWN/COMPLEX MODE:
+  Frame 83: Zone 0x08 with pattern 01 01 01 00 00 01 01 01
+  Frame 473: Zone 0x09 with pattern f0 00 00 70 00 ff
+  Purpose of these unclear - initialization? effects? dual-zone?
+
+================================================================================
+ENDPOINT REFERENCE:
+================================================================================
+
+0x04 (OUT): Host → M65 Ultra commands (we use this ✓)
+0x84 (IN):  M65 Ultra → Host responses (we should read these!)
+0x82 (IN):  Boot mouse HID reports (11 bytes, basic mouse data)
+0x83 (IN):  Unknown purpose
+
+Our code correctly sends on 0x04, but response reading on 0x84 might be
+incomplete or not checking error conditions properly.
+
+================================================================================
+FINAL VERDICT:
+================================================================================
+
+The most likely reason RGB isn't working:
+
+**WE NEVER SEND THE COMMIT COMMAND (08 05 01 00)**
+
+The M65 Ultra appears to use a configuration/commit model where:
+1. Configuration commands (08 06 RGB, 08 07 DPI) are buffered
+2. Changes only apply when 08 05 commit is sent
+3. Without commit, changes are ignored
+
+This explains why:
+- Commands are ACKed (device accepts them)
+- But nothing happens visually (not committed)
+
+THE FIX: Add commit command after RGB updates!
+
+================================================================================

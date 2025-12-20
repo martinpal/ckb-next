@@ -1,0 +1,226 @@
+================================================================================
+M65 RGB Ultra - Sniper Button to 400 DPI & Yellow LED - ANNOTATED
+================================================================================
+This capture shows setting the Sniper button to 400 DPI with yellow LED color.
+================================================================================
+
+Frame 7 (0x04 OUT):   08 01 21 00 20 03 00 ...
+                      │  │  │  │  └──┴────── Value: 0x0320 = 800 decimal
+                      │  │  │  └───────────── Parameter: 0x00
+                      │  │  └──────────────── Target: 0x21 (DPI-related setting)
+                      │  └─────────────────── Subcommand: 0x01 (Set)
+                      └────────────────────── Command: 0x08
+Frame 9 (0x84 IN):    00 01 00 00 ...
+                      ** SET DPI PARAMETER 0x21 = 800 **
+                      ** Possibly: Base DPI or Stage 1 DPI **
+
+Frame 11 (0x04 OUT):  08 01 22 00 20 03 00 ...
+                      │  │  └───────────────── Target: 0x22 (Another DPI setting)
+                      │  │         └──┴────── Value: 0x0320 = 800 decimal
+                      ** SET DPI PARAMETER 0x22 = 800 **
+Frame 13 (0x84 IN):   00 01 00 00 ...
+
+Frame 15 (0x04 OUT):  08 01 4f 00 02 00 ...
+                      │  │  └───────────────── Target: 0x4F
+                      │  │              └───── Value: 0x02
+                      ** SET PARAMETER 0x4F = 0x02 **
+                      ** Unknown - might be DPI stage count or mode **
+Frame 17 (0x84 IN):   00 01 00 00 ...
+
+Frame 19 (0x04 OUT):  08 0b 6a 6d 00 ...
+                      │  │  └──┴────────────── Data: 0x6D6A = 27754 decimal
+                      │  └─────────────────── Subcommand: 0x0B (Unknown)
+                      ** Command 0x0B - Never seen before! **
+                      ** Might be DPI-specific command **
+Frame 21 (0x84 IN):   00 0b 00 00 ...
+
+Frame 23 (0x04 OUT):  08 0d 01 6a 6d 00 ...
+                      │  │  │  └──┴────────── Data: 0x6D6A again
+                      │  │  └───────────────── Parameter: 0x01
+                      │  └──────────────────── Subcommand: 0x0D
+                      ** Command 0x0D with parameter 0x01 **
+Frame 25 (0x84 IN):   00 0d 00 00 ...
+
+Frame 27 (0x04 OUT):  08 09 01 00 ...
+                      │  │  └───────────────── Parameter: 0x01
+                      │  └──────────────────── Subcommand: 0x09
+                      ** Command 0x09 0x01 **
+Frame 29 (0x84 IN):   00 09 00 00 ...
+
+================================================================================
+FIRST COMPLEX RGB COMMAND (Frame 31) - MULTI-ZONE RGB!
+================================================================================
+
+Frame 31 (0x04 OUT):  08 06 01 8e 00 00 00 3d d4 17 00 07 00 00 00 00
+                                             08 00 05 00 00 00 06 00 02
+                                             00 00 00 49 00 00 00 ff 00
+                                             23 00 c8 00 00 00 24 00 c8
+                                             00 00 00 2f 00 00 00 ff 00
+                                             25 00 90 01 00 00 26 00 90 01
+
+                      Breaking down the structure:
+                      08 06 01 8e 00 00 00
+                      │  │  │  └────────────── Subzone/ID: 0x8E
+                      │  │  └───────────────── Mode: 0x01 (differs from simple RGB!)
+                      │  └──────────────────── Subcommand: 0x06 (RGB)
+                      └─────────────────────── Command: 0x08
+
+                      Then follows what appears to be TLV (Type-Length-Value) data:
+                      3d d4 17 00  - Unknown header
+
+                      07 00 00 00 00  - Entry: type 0x07, value 00 00 00 00
+                      08 00 05 00 00 00  - Entry: type 0x08, value 05 00 00 00
+                      06 00 02 00 00 00  - Entry: type 0x06, value 02 00 00 00
+                      49 00 00 00  - Type 0x49
+                      ff 00 23 00  - Value: ff 00 23 00
+                      c8 00 00 00  - Value: 0x00C8 = 200 decimal
+                      24 00 c8 00 00 00  - Type 0x24, value 0x00C8 = 200
+                      2f 00 00 00 ff 00  - Type 0x2F, value contains 0xFF
+                      25 00 90 01 00 00  - Type 0x25, value 0x0190 = 400 decimal
+                      26 00 90 01  - Type 0x26, value 0x0190 = 400 decimal
+
+                      ** HYPOTHESIS: This is a batch/profile update command! **
+                      ** Type 0x25/0x26 might be DPI values (400 = sniper DPI!) **
+                      ** This is NOT simple RGB - it's a profile configuration **
+
+Frame 33 (0x84 IN):   00 06 00 00 ...
+                      ** ACK **
+
+================================================================================
+SECOND COMPLEX RGB COMMAND (Frame 35)
+================================================================================
+
+Frame 35 (0x04 OUT):  08 07 01 00 30 00 00 00 fa 00 27 00 20 03 00 00
+                                             28 00 20 03 00 00 31 00 00
+                                             ff 00 29 00 b0 04 00 00 2a
+                                             00 b0 04 00 00 32 00 ff 07
+                                             1f 00 2b 00 40 06 00 00 2c
+                                             00 40 06 00 00 33 00 ff bf 00
+
+                      08 07 01 00
+                      │  │  │  └────────────── Parameter: 0x00
+                      │  │  └───────────────── Mode: 0x01
+                      │  └──────────────────── Subcommand: 0x07 (NOT 0x06!)
+                      └─────────────────────── Command: 0x08
+
+                      ** Command 0x07 - Different from RGB (0x06)! **
+                      ** Might be DPI stages configuration **
+
+                      Analyzing the data pattern:
+                      30 00 00 00 fa 00  - Type 0x30, value 0x00FA = 250
+                      27 00 20 03 00 00  - Type 0x27, value 0x0320 = 800 ← DPI!
+                      28 00 20 03 00 00  - Type 0x28, value 0x0320 = 800
+                      31 00 00 ff 00     - Type 0x31, value with 0xFF
+                      29 00 b0 04 00 00  - Type 0x29, value 0x04B0 = 1200
+                      2a 00 b0 04 00 00  - Type 0x2A, value 0x04B0 = 1200
+                      32 00 ff 07 1f 00  - Type 0x32
+                      2b 00 40 06 00 00  - Type 0x2B, value 0x0640 = 1600
+                      2c 00 40 06 00 00  - Type 0x2C, value 0x0640 = 1600
+                      33 00 ff bf 00     - Type 0x33
+
+                      ** These are DPI stages! **
+                      ** Types 0x27/0x28: DPI stage 1 = 800 **
+                      ** Types 0x29/0x2A: DPI stage 2 = 1200 **
+                      ** Types 0x2B/0x2C: DPI stage 3 = 1600 **
+                      ** Odd/even pairs might be X/Y DPI **
+
+Frame 37 (0x84 IN):   00 07 00 00 ...
+                      ** ACK **
+
+================================================================================
+THIRD COMPLEX COMMAND (Frame 39)
+================================================================================
+
+Frame 39 (0x04 OUT):  08 07 01 2d 00 90 01 00 00 2e 00 90 01 00 00 34
+                                             00 00 ff ff 00 1f 00 1f 00
+                                             00 80 00 00 00 00 ...
+
+                      08 07 01 2d 00
+                      │  │  │  └────────────── SubID: 0x2D
+                      │  │  └───────────────── Mode: 0x01
+                      │  └──────────────────── Subcommand: 0x07
+                      └─────────────────────── Command: 0x08
+
+                      Data:
+                      90 01 00 00  - 0x0190 = 400 decimal ← SNIPER DPI!
+                      2e 00 90 01 00 00  - Type 0x2E, value 400
+                      34 00 00 ff ff 00  - Type 0x34, FF FF (yellow?)
+                      1f 00 1f 00 00     - Type 0x1F, value 0x001F = 31
+                      80 00 00 00 00     - Type 0x80
+
+                      ** SNIPER DPI SETTING! **
+                      ** Value 400 appears multiple times **
+                      ** Type 0x34 has FF FF 00 - might be YELLOW RGB! **
+
+Frame 41 (0x84 IN):   00 07 00 00 ...
+                      ** ACK **
+
+================================================================================
+MORE SETUP COMMANDS
+================================================================================
+
+Frame 43 (0x04 OUT):  08 05 01 01 00 ...
+                      ** Command 0x05 parameter 0x01 0x01 **
+                      ** Possibly "commit" or "apply settings" **
+
+Frame 47 (0x04 OUT):  08 0d 01 25 00 ...
+                      ** Command 0x0D with ID 0x25 **
+
+Frame 51 (0x04 OUT):  08 0d 01 61 6d 00 ...
+                      ** Command 0x0D with 0x61 0x6D **
+
+Frame 55 (0x04 OUT):  08 09 01 00 ...
+                      ** Command 0x09 0x01 again **
+
+Frame 59 (0x04 OUT):  08 08 01 00 ...
+                      ** Command 0x08 - Query/status? **
+Frame 61 (0x84 IN):   00 08 00 0b b1 01 01 00 00 00 01 60 6d 02 01 b7
+                                    01 00 00 02 00 00 ...
+                      ** Long response with configuration data **
+
+[Pattern repeats with more 08 05, 08 0D, 08 09, 08 08 commands]
+
+================================================================================
+KEY DISCOVERIES:
+================================================================================
+
+1. **COMMAND 0x06 vs 0x07:**
+   - 0x06: RGB/Lighting control
+   - 0x07: DPI stages configuration (more complex)
+
+2. **DPI ENCODING (Command 0x07):**
+   - Type 0x27/0x28: DPI stage 1 (X/Y)
+   - Type 0x29/0x2A: DPI stage 2 (X/Y)
+   - Type 0x2B/0x2C: DPI stage 3 (X/Y)
+   - Type 0x2D/0x2E: Sniper DPI (X/Y)
+   - Value is little-endian 16-bit DPI value
+
+3. **SNIPER YELLOW LED:**
+   - Type 0x34 in frame 39 contains: 00 FF FF 00
+   - This might be: [something] R G B
+   - FF FF 00 = Yellow (full red + full green)
+
+4. **COMMAND SEQUENCE for DPI+RGB:**
+   - 08 01 XX = Set individual parameters
+   - 08 06 = Complex RGB/profile data
+   - 08 07 = DPI stages configuration
+   - 08 05 = Commit/apply
+   - 08 0D = Unknown (related?)
+   - 08 09 = Unknown (related?)
+   - 08 08 = Query status
+
+5. **WHY SIMPLE RGB DOESN'T WORK:**
+   The simple format (08 06 00 09 00 00 00 RR GG BB) might only work
+   for quick/temporary RGB changes, but the mouse might not honor it
+   without proper initialization or might require profile-based RGB
+   using the complex format.
+
+6. **RECOMMENDED APPROACH:**
+   Instead of simple RGB commands, we might need to:
+   - Send configuration using command 0x07 for DPI
+   - Send configuration using command 0x06 mode 0x01 for RGB profiles
+   - Use command 0x05 to commit changes
+
+   OR: Find what prerequisite is missing for simple RGB to work
+
+================================================================================

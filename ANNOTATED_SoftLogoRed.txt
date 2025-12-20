@@ -1,0 +1,51 @@
+================================================================================
+M65 RGB Ultra - Software Logo Red Capture - ANNOTATED
+================================================================================
+
+EP    Frame  Data
+--------------------------------------------------------------------------------
+0x80  1      [Control/Setup endpoint - no HID data]
+0x80  2      [Control/Setup endpoint - no HID data]
+0x80  3      [Control/Setup endpoint - no HID data]
+0x80  4      [Control/Setup endpoint - no HID data]
+0x00  5      [Default endpoint - no HID data]
+0x00  6      [Default endpoint - no HID data]
+
+0x04  7      08 06 00 09 00 00 00 ff 00 00 ...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+             │  │  │  │  │  │  │  └──┴──┴── RGB: R=FF G=00 B=00 (RED)
+             │  │  │  │  └──┴──┴────────── Unknown (00 00 00)
+             │  │  └──┴───────────────────── Zone ID: 0x09
+             │  └──────────────────────────── Subcommand: 0x06 (RGB/Lighting)
+             └─────────────────────────────── Command: 0x08 (M65 Ultra protocol)
+
+             ** SET LOGO RGB TO RED (FF,00,00) **
+
+0x04  8      [Empty write - command end marker]
+
+0x84  9      00 06 00 00 00 00 00 00 ...
+             ^^^^^^^^^^^^
+             │  └──────────────── Response data (all zeros = ACK)
+             └─────────────────────── Response: 0x00 (success)
+                └───────────────────── Echo subcommand: 0x06 (RGB)
+
+             ** RESPONSE: RGB command acknowledged **
+
+0x84  10     [Empty read - response end marker]
+
+================================================================================
+SUMMARY:
+This capture shows setting the logo LED to red color in SOFTWARE mode.
+The mouse was already in software control mode before this capture.
+
+Command structure for RGB in software mode:
+  08 06 00 ZZ 00 00 00 RR GG BB
+  - Byte 0: 0x08 = M65 Ultra protocol header
+  - Byte 1: 0x06 = RGB/Lighting subcommand
+  - Byte 2: 0x00 = Padding
+  - Byte 3: 0x09 = Zone identifier (logo)
+  - Bytes 4-6: 0x00 0x00 0x00 = Unknown/padding
+  - Bytes 7-9: RR GG BB = RGB color values
+
+Response: 00 06 00... indicates success
+================================================================================
