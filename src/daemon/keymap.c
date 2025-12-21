@@ -1244,21 +1244,14 @@ static void m65_ultra_mouse_translate(usbdevice* kb, usbinput* input, int length
             // Encode as 3-byte version: (major << 16) | (minor << 8) | patch
             uint32_t new_version = (major << 16) | (minor << 8) | patch;
 
-            ckb_info("M65 Ultra: Received firmware response: %02x %02x %02x %02x %02x %02x (v%d.%d.%d, encoded=0x%06x)",
-                     urbinput[0], urbinput[1], urbinput[2], urbinput[3], urbinput[4], urbinput[5],
-                     major, minor, patch, new_version);
-
             // Only accept valid firmware versions (non-zero, valid major version)
+            // Silently ignore spurious 0.0.0 responses that occur during mode switches
             if(new_version != 0 && major != 0){
+                ckb_info("M65 Ultra: Received firmware version: %d.%d.%d (0x%06x)",
+                         major, minor, patch, new_version);
                 kb->fwversion = new_version;
-                ckb_info("M65 Ultra: Updated firmware version to %d.%d.%d (0x%06x)",
-                         major, minor, patch, kb->fwversion);
                 // Update the fwversion file for GUI
                 mkfwnode(kb);
-                ckb_info("M65 Ultra: fwversion devnode updated");
-            } else {
-                ckb_info("M65 Ultra: Ignoring invalid firmware response (v%d.%d.%d)",
-                         major, minor, patch);
             }
             // Don't process this as a button event - return early
             return;

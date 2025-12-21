@@ -226,10 +226,10 @@ int start_dev(usbdevice* kb, int makeactive){
     int res = _start_dev(kb, makeactive);
 
     // M65 RGB Ultra: Query firmware version during initial setup
-    // We need to temporarily enable SW mode to query firmware, then disable it
+    // We enable SW mode, query firmware, then return to HW mode
     if(kb->product == P_M65_RGB_ULTRA && !makeactive && kb->fwversion == 0){
         ckb_info("M65 Ultra: Querying firmware version during initial setup");
-        // Temporarily enable SW mode
+        // Temporarily enable SW mode (firmware query happens inside setactive)
         if(setactive_mouse(kb, 1) == 0){
             // SW mode enabled and firmware queried
             // Now disable SW mode to return to HW mode
