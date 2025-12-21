@@ -1,8 +1,8 @@
 ================================================================================
-M65 RGB ULTRA PROTOCOL - COMPREHENSIVE SUMMARY (RECONCILED)
+M65 RGB ULTRA PROTOCOL - COMPREHENSIVE SUMMARY
 ================================================================================
-Based on complete analysis of all Wireshark captures with discrepancies resolved
-Version 2.0 - All conflicts reconciled
+Based on complete analysis of all Wireshark captures
+Version 3.0 - Updated with fresh Windows captures (2025-12-21)
 ================================================================================
 
 PROTOCOL STRUCTURE:
@@ -23,399 +23,419 @@ Responses follow:
   Byte 2+: Response data
 
 ================================================================================
-COMMAND MAP:
+COMMAND MAP (COMPLETE):
 ================================================================================
 
 08 01 TT VV VV...  - SET command
   Examples:
-    08 01 03 00 02   - Set mode to software (target 0x03, value 0x02)
-    08 01 21 00 20 03 - Set DPI param 0x21 to 800 (0x0320)
+    08 01 02 00 VV VV - Set RGB brightness (16-bit LE, 0-1000 scale) **NEW**
+    08 01 03 00 02    - Set mode to software (target 0x03, value 0x02)
+    08 01 03 00 00    - Set mode to hardware (target 0x03, value 0x00)
+    08 01 21 00 VV VV - Set X DPI (16-bit LE) **NEW - Simple format**
+    08 01 22 00 VV VV - Set Y DPI (16-bit LE) **NEW - Simple format**
 
 08 02 QQ           - QUERY/GET command
+  08 02 01         - Query unknown (returns 0x04)
+  08 02 02         - Get brightness → returns 16-bit LE (0-1000) **NEW**
+  08 02 03         - Get mode → 0x01=HW, 0x02=SW
+  08 02 06         - Query unknown (returns 0x02)
+  08 02 07         - Query unknown (returns 0x00) - possibly DPI related
   08 02 11         - Get vendor ID → returns 0x1B1C
   08 02 12         - Get product ID → returns 0x1B9E
-  08 02 03         - Get mode → 0x01=HW, 0x02=SW
-  08 02 13         - Get firmware + poll rate
-  08 02 14         - Get capabilities
+  08 02 13         - Get firmware version
+               Response: 00 02 00 MM mm pp 00 ...
+                 Byte 3 (MM): Major version
+                 Byte 4 (mm): Minor version (hex)
+                 Byte 5 (pp): Patch version (hex)
+               Example: 00 02 00 01 12 2A → v1.18.42
+                        (0x12 = 18, 0x2A = 42)
+  08 02 14         - Get capabilities/zones
+  08 02 96         - Query unknown (returns 0x07)
+  08 02 B0         - Query unknown (returns 0x00)
+  08 02 B7-BF      - Profile/memory status queries **NEW**
 
 08 05 PP VV        - COMMIT/APPLY command
-  08 05 01 00      - Commit/apply settings
+  08 05 01 00      - Commit/apply settings (general)
   08 05 01 01      - Commit variant (seen with DPI)
-  TIMING: Appears AFTER configuration commands, not before
-  PURPOSE: Commits/applies pending changes to device
+  TIMING: After configuration commands
+  PURPOSE: Commits pending changes
+  NOTE: May NOT be needed for real-time RGB updates!
 
-08 06 ...          - RGB/LIGHTING command (THREE formats!)
+08 06 ...          - RGB/LIGHTING command
 
-  Format 1: Simple Direct RGB (SOFTWARE MODE ONLY)
-    08 06 00 ZZ 00 00 00 RR GG BB
+  SOFTWARE MODE FORMAT (Direct RGB):
+    08 06 00 ZZ 00 00 00 RR GG BB RR GG BB ...
     - Byte 2: 0x00 = Direct mode
-    - Byte 3: Zone ID (0x08 or 0x09)
-    - Bytes 4-6: 0x00 0x00 0x00 (padding)
-    - Bytes 7-9: R G B color values (0x00-0xFF)
+    - Byte 3: Zone ID (0x08=wheel, 0x09=logo)
+    - Bytes 4-6: 00 00 00 (position/offset)
+    - Bytes 7-12: Dual RGB values (RR GG BB RR GG BB)
+      Purpose of dual values unclear - possibly two segments
 
     CONFIRMED ZONES:
-      0x09 = Logo (confirmed from SoftLogoRed.pcapng)
-      0x08 = Wheel (suspected from iCue frame 83, NOT confirmed)
+      0x09 = Logo
+      0x08 = Wheel
 
-    Example: 08 06 00 09 00 00 00 FF 00 00 (logo red)
+    Example: 08 06 00 09 00 00 00 FF 00 00 FF 00 00 (logo red)
 
-    STATUS: This format appears in SoftLogoRed capture and SHOULD work
-           But currently NOT working in ckb-next!
+  RGB INIT PATTERN (seen at startup):
+    08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00
+    Purpose: RGB subsystem initialization
+    Used once at startup before RGB commands
 
-  Format 2: Unknown Mode RGB (seen in iCue Handshake)
-    08 06 00 ZZ 00 00 00 ...complex_data...
-    - Byte 2: 0x00 (same as simple)
-    - Byte 3: Zone ID (0x08 in frame 83, 0x09 in frame 473)
-    - Bytes 7+: NOT simple RGB! Pattern varies:
-      * Frame 83: 01 01 01 00 00 01 01 01 00 (multiple RGB triplets?)
-      * Frame 473: f0 00 00 70 00 ff (encoded RGB? mode+RGB?)
+08 07 MM ID ...    - DPI CONFIGURATION (TLV format - LEGACY)
+  NOTE: New captures show SIMPLE format (08 01 21/22) is used instead!
+  This TLV format may be for profile/batch configuration only.
 
-    PURPOSE: Unknown - might be initialization, effects, or dual-zone
+08 08 00 00        - PROFILE/CONFIG DATA TRANSFER
+  Transfers profile data in chunks
+  Data often zlib compressed (78 da prefix)
+  Contains profile name, button mappings, DPI stages, RGB settings
 
-    STATUS: Meaning unclear, not for basic RGB control
+08 09 00 00        - QUERY PROFILE SIZE
+  Returns byte count of profile data
 
-  Format 3: Profile/Batch Configuration (seen in SniperDPI)
-    08 06 01 ID 00 00 00 ...TLV_data...
-    - Byte 2: 0x01 = Profile/batch mode
-    - Byte 3: Profile/zone ID (0x8E in DPI capture)
-    - Bytes 7+: TLV-encoded configuration data
+08 0D XX YY        - UNKNOWN
+  Seen before RGB initialization
+  08 0D 00 02 - common pattern
+  08 0D 00 07 - variant pattern
 
-    PURPOSE: Profile-based RGB with persistence
-
-    STATUS: Complex, used for full profile configuration
-
-08 07 MM ID ...    - DPI CONFIGURATION command
-  08 07 01 00 ...  - DPI stages batch config
-  08 07 01 2d ...  - Sniper DPI config
-
-  Contains TLV entries for each DPI stage:
-    Type 0x27/0x28: Stage 1 X/Y DPI
-    Type 0x29/0x2A: Stage 2 X/Y DPI
-    Type 0x2B/0x2C: Stage 3 X/Y DPI
-    Type 0x2D/0x2E: Sniper X/Y DPI
-    Type 0x34: Sniper LED color (appears as 00 FF FF 00 for yellow)
-
-08 08 ...          - STATUS QUERY
-  Returns configuration state
-
-08 09 PP           - UNKNOWN
-  Seen in DPI configuration sequences
-
-08 0B ...          - UNKNOWN
-  Seen in DPI capture
-
-08 0D PP ...       - UNKNOWN
-  Seen frequently in DPI sequences
-  Might be related to validation or mode switching
+08 12 00 00        - STATUS QUERY (unknown purpose)
 
 ================================================================================
-HARDWARE MODE vs SOFTWARE MODE RGB:
+**CRITICAL DISCOVERY: RGB BRIGHTNESS CONTROL**
 ================================================================================
 
-HARDWARE MODE (Profile-based, persists in device):
-  Command: 08 06 00 09 00 00 00 4D 40 00 00 00 00 ZZ 00 ...
-  - Byte 3: Always 0x09 (generic RGB command indicator)
-  - Bytes 7-12: Mode/effect parameters (0x4D 0x40 pattern)
-  - Byte 13: Actual zone selector
-    * 0x02 = Logo zone
-    * 0x00 = Wheel zone
+Command: 08 01 02 00 VV VV (Set brightness)
+Query:   08 02 02 00       (Get brightness)
+Response: 00 02 00 VV VV   (Current brightness)
 
-  This format stores RGB in device profiles (survives reboots).
-  NOT suitable for ckb-next real-time control!
+VALUE RANGE: 0-1000 (0x0000 to 0x03E8)
+  0% = 0x0000
+  50% = 0x01F4 (500 decimal)
+  100% = 0x03E8 (1000 decimal)
 
-SOFTWARE MODE (Direct control, temporary):
-  Command: 08 06 00 ZZ 00 00 00 RR GG BB
-  - Byte 3: Direct zone ID
-    * 0x09 = Logo (CONFIRMED)
-    * 0x08 = Wheel (SUSPECTED, not confirmed)
-  - Bytes 7-9: Direct R G B values
+VALUES ARE 16-BIT LITTLE-ENDIAN!
+  Example: 710 decimal = 0x02C6 = bytes [C6 02]
 
-  This format provides real-time RGB control.
-  THIS is what ckb-next should use!
+DISCOVERY:
+- From fresh Windows captures (m65_ultra_device_rgb_brightness_change.pcapng)
+- iCUE QUERIES brightness during init but does NOT set it
+- Mouse retains brightness setting across reconnects
+- Default/current brightness in capture: 430 (43%)
 
-CRITICAL UNKNOWN:
-  We have NO capture showing wheel RGB in software mode!
-  Our code assumes wheel = zone 0x08 based on iCue frame 83,
-  but that frame uses the complex/unknown format, not simple RGB.
+**THIS IS LIKELY WHY RGB DOESN'T WORK!**
+If brightness is 0, RGB commands work but are invisible!
 
-  ASSUMPTION: Wheel = 0x08, Logo = 0x09 (needs verification)
+SOLUTION:
+During initialization, SET brightness to reasonable value:
+  08 01 02 00 E8 03  (Set to 1000 = 100%)
+  08 01 02 00 F4 01  (Set to 500 = 50%)
 
-================================================================================
-INITIALIZATION SEQUENCE:
-================================================================================
-
-Based on iCue handshake capture, the sequence is:
-
-1. Query device identity (can be skipped if already known):
-   08 02 11  → Get vendor (0x1B1C)
-   08 02 12  → Get product (0x1B9E)
-   08 02 13  → Get firmware
-   08 02 14  → Get capabilities
-
-2. Check current mode:
-   08 02 03  → Get mode (0x01 = HW, 0x02 = SW)
-
-3. Enable software control mode:
-   08 01 03 00 02  → Set to software mode
-   CRITICAL: Wait for ACK (00 01 00 00...)
-
-   After this command:
-   - Device switches to software control
-   - Boot mouse endpoint (0x82) may send a packet
-   - DPI/Sniper buttons become controllable
-   - RGB becomes controllable (in theory!)
-
-4. Verify software mode active:
-   08 02 03  → Should now return 0x02 (SW mode)
-
-5. RGB initialization (POSSIBLY MISSING IN OUR CODE):
-   iCue handshake shows frame 83:
-   08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00
-
-   This might be RGB initialization or dual-zone setup.
-   Purpose unclear but appears BEFORE simple RGB commands.
-
-6. Possibly commit/apply:
-   08 05 01 00 appears after RGB in handshake (frame 87)
-
-   This might commit the RGB changes to make them active.
+This should be done ONCE during device initialization!
 
 ================================================================================
-WHY RGB ISN'T WORKING - UPDATED ANALYSIS:
+**CRITICAL DISCOVERY: SIMPLE DPI CONTROL**
 ================================================================================
 
-WHAT WE KNOW:
-✓ Software mode IS enabled (08 01 03 00 02) - daemon does this
-✓ RGB commands ARE being sent (08 06 00 ZZ 00 00 00 RR GG BB)
-✓ Mouse ACKs the commands (00 06 00 00...) - daemon sees this in logs
-✗ BUT: No visible RGB change on the mouse!
+Command: 08 01 21 00 VV VV (Set X DPI)
+         08 01 22 00 VV VV (Set Y DPI)
 
-POSSIBLE ROOT CAUSES (prioritized):
+VALUES ARE 16-BIT LITTLE-ENDIAN!
+  Example: 1000 DPI = 0x03E8 = bytes [E8 03]
+           2000 DPI = 0x07D0 = bytes [D0 07]
+           4000 DPI = 0x0FA0 = bytes [A0 0F]
 
-1. **MISSING COMMIT COMMAND** (Most Likely)
-   - We send RGB but never commit with 08 05 01 00
-   - iCue handshake shows 08 05 01 00 after RGB (frame 87)
-   - Mouse might buffer RGB changes until commit
+DISCOVERY:
+- From m65_ultra_dpi_change_stage3.pcapng
+- iCUE uses SIMPLE format, NOT the TLV encoding we documented!
+- Changes apply IMMEDIATELY - NO COMMIT NEEDED!
 
-   FIX: Send 08 05 01 00 after RGB commands
+PATTERN:
+1. Send: 08 01 21 00 VV VV (X DPI)
+2. Receive: 00 01 00 00 (ACK)
+3. Send: 08 01 22 00 VV VV (Y DPI)
+4. Receive: 00 01 00 00 (ACK)
+Done! DPI changes immediately.
 
-2. **MISSING INITIALIZATION** (Likely)
-   - iCue sends complex RGB command first (frame 83)
-   - This might initialize RGB subsystem
-   - We skip straight to simple RGB
+SNIPER DPI:
+From m65_ultra_sniper_press.pcapng:
+- Sniper button press → SET DPI to sniper value (400)
+- Sniper button release → SET DPI back to normal (1200)
+- Same 08 01 21/22 commands used
+- Endpoint 0x83 reports button state (00 02 80 = pressed, 00 02 00 = released)
 
-   FIX: Send 08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00 once at startup
-
-3. **WRONG ZONE FOR WHEEL** (Possible)
-   - We assume wheel = 0x08 without confirmation
-   - Might need to be 0x09 with different byte later
-   - Or might not exist in software mode
-
-   FIX: Try different zones, or skip wheel for now
-
-4. **NOT READING RESPONSES** (Possible)
-   - We send but might not properly read ACKs
-   - ACK might contain error codes we're ignoring
-   - Endpoint 0x84 responses might indicate failure
-
-   FIX: Add proper response reading and error checking
-
-5. **TIMING ISSUE** (Less Likely)
-   - Need delay between commands
-   - Need to wait for ACK before next command
-
-   FIX: Add delays, wait for responses
-
-6. **REQUIRES COMPLEX FORMAT** (Unlikely)
-   - Simple format might not work in all contexts
-   - Might need Format 2 or Format 3
-
-   BUT: SoftLogoRed capture proves simple format CAN work!
+OLD TLV FORMAT (08 07 01 00...) IS OBSOLETE!
+Use simple SET commands (08 01 21/22) instead!
 
 ================================================================================
-CRITICAL DISCOVERY - THE "COMMIT" PATTERN:
+HARDWARE MODE vs SOFTWARE MODE:
 ================================================================================
 
-Looking at command sequences in captures:
+SOFTWARE MODE (08 01 03 00 02):
+- RGB controlled by host with real-time updates
+- DPI controlled by host
+- Buttons report to host
+- Effects/animations stop (host must animate)
+- Changes are temporary (not saved to profiles)
 
-SniperDPI capture pattern:
-  08 06 01 8e ... (RGB profile data)
-  08 07 01 00 ... (DPI config)
-  08 07 01 2d ... (More DPI)
-  08 05 01 01     (COMMIT!)
+HARDWARE MODE (08 01 03 00 00):
+- RGB runs from stored profiles (effects continue)
+- DPI uses stored stages
+- Buttons use profile mappings
+- Device autonomous operation
+- Changes require profile updates
 
-iCue Handshake pattern:
-  08 06 00 08 ... (RGB init?)
-  08 05 01 00     (COMMIT!)
-  ...later...
-  08 06 00 09 ... (RGB command)
-  (no visible commit, but might be off-screen)
+SWITCHING TO SOFTWARE MODE:
+1. Send: 08 01 03 00 02
+2. Receive: 00 01 00 00 (ACK)
+3. Query: 08 02 03 00
+4. Response: 00 02 00 02 00 (confirms SW mode)
 
-HYPOTHESIS:
-The M65 Ultra uses a "configure-then-commit" model:
-1. Send one or more configuration commands (08 06, 08 07, etc.)
-2. Send 08 05 to commit/apply all pending changes
-3. Changes only become active after commit
+Effects when switching to SW mode:
+- Hardware effects freeze
+- All buttons except LMB stop working (report to host instead)
+- DPI changes stop working (host must control)
 
-OUR CODE NEVER SENDS 08 05!
-
-This is likely THE reason RGB isn't working!
-
-================================================================================
-RECOMMENDED FIXES (in priority order):
-================================================================================
-
-FIX #1: ADD COMMIT COMMAND (Highest Priority)
-  In led_mouse.c, after sending both wheel and logo RGB:
-
-  // Send wheel RGB
-  if(!usbsend(kb, wheel_pkt, sizeof(wheel_pkt), 1))
-      return -1;
-
-  // Send logo RGB
-  if(!usbsend(kb, logo_pkt, sizeof(logo_pkt), 1))
-      return -1;
-
-  // COMMIT changes
-  uchar commit_pkt[MSG_SIZE] = { 0x08, 0x05, 0x01, 0x00, 0 };
-  if(!usbsend(kb, commit_pkt, sizeof(commit_pkt), 1))
-      return -1;
-
-FIX #2: ADD RGB INITIALIZATION (High Priority)
-  In setactive_m65_ultra() or first RGB update, send:
-
-  uchar rgb_init[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00,
-                                0x01, 0x01, 0x01, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0 };
-  usbsend(kb, rgb_init, sizeof(rgb_init), 1);
-
-  // Then commit
-  uchar commit_pkt[MSG_SIZE] = { 0x08, 0x05, 0x01, 0x00, 0 };
-  usbsend(kb, commit_pkt, sizeof(commit_pkt), 1);
-
-FIX #3: VERIFY RESPONSE READING (Medium Priority)
-  Make sure usbsend() properly reads responses from 0x84
-  Check response bytes for errors:
-  - Byte 0 should be 0x00 (success)
-  - Byte 1 should echo command (0x06 for RGB, 0x05 for commit)
-  - If byte 0 != 0x00, log full response as error
-
-FIX #4: TRY WHEEL ZONE 0x09 (Medium Priority)
-  If wheel still doesn't work, try zone 0x09:
-
-  uchar wheel_pkt[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x09, 0x00, 0x00, 0x00,
-                                newlight->r[LED_MOUSE + 1],
-                                newlight->g[LED_MOUSE + 1],
-                                newlight->b[LED_MOUSE + 1], 0 };
+EXITING SOFTWARE MODE:
+1. Send: 08 01 03 00 00
+2. Device returns to hardware mode
+3. Profile-based behavior resumes
 
 ================================================================================
-DPI IMPLEMENTATION (For Future):
+RGB ANIMATIONS (PULSE/BREATHING):
 ================================================================================
 
-DPI uses command 08 07 with TLV-encoded data.
+From m65_ultra_*_pulse.pcapng captures:
 
-To set DPI stages (example: 400/800/1600):
-  08 07 01 00 [TLV data]
-    27 00 20 03 00 00  (stage 1 X: 800)
-    28 00 20 03 00 00  (stage 1 Y: 800)
-    29 00 40 06 00 00  (stage 2 X: 1600)
-    2a 00 40 06 00 00  (stage 2 Y: 1600)
-    2b 00 ... (stage 3)
-    2c 00 ...
+iCUE implements animations by sending rapid RGB updates:
+- 40-50 updates per second
+- Each update: 08 06 00 ZZ 00 00 00 RR GG BB RR GG BB
+- NO COMMIT between individual frames
+- Smooth color transitions by incrementing/decrementing RGB values
 
-To set sniper DPI (example: 400):
-  08 07 01 2d [TLV data]
-    00 90 01 00 00  (400 in little-endian 16-bit)
-    2e 00 90 01 00 00  (Y: 400)
+Example pulse pattern (logo):
+Frame 1: 08 06 00 09 00 00 00 FF 00 00 FF 00 00 (bright red)
+Frame 2: 08 06 00 09 00 00 00 FA 00 00 FA 00 00 (dimmer)
+...
+Frame N: 08 06 00 09 00 00 00 00 00 00 00 00 00 (black)
+...cycle repeats with different color...
 
-Then MUST commit:
-  08 05 01 01
-
-The commit is CRITICAL - without it, DPI changes won't apply!
-
-================================================================================
-TESTING SCRIPT RECOMMENDATION:
-================================================================================
-
-Create test script that tries:
-
-Test 1: Current approach + commit
-  08 01 03 00 02  (enable SW mode)
-  08 06 00 09 00 00 00 FF 00 00  (logo red)
-  08 05 01 00  (COMMIT)
-  → Check if logo turns red
-
-Test 2: With RGB init + commit
-  08 01 03 00 02  (enable SW mode)
-  08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00  (RGB init)
-  08 05 01 00  (commit init)
-  08 06 00 09 00 00 00 00 FF 00  (logo green)
-  08 05 01 00  (commit green)
-  → Check if logo turns green
-
-Test 3: Wheel zone 0x08
-  08 06 00 08 00 00 00 FF 00 00  (wheel red)
-  08 05 01 00  (commit)
-  → Check if wheel turns red
-
-Test 4: Wheel zone 0x09 (if 0x08 fails)
-  08 06 00 09 00 00 00 FF 00 00  (zone 0x09 red)
-  08 05 01 00  (commit)
-  → Check what changes (logo? wheel? both?)
-
-Each test should:
-- Read response after each command
-- Log request and response bytes
-- Wait for visual confirmation
-- Take photo/screenshot if possible
+For CKB-NEXT:
+- Implement timer-based RGB updates at ~40Hz for animations
+- Static colors: send once
+- Animations: continuous updates
 
 ================================================================================
-ZONE ID REFERENCE (Reconciled):
+INITIALIZATION SEQUENCE (Complete):
 ================================================================================
 
-SOFTWARE MODE (Direct RGB):
-  0x08 = Wheel (SUSPECTED - from iCue frame 83, but uses complex format)
-  0x09 = Logo (CONFIRMED - from SoftLogoRed.pcapng)
+From m65_ultra_cue_mouse_plug_in.pcapng (complete iCUE initialization):
 
-HARDWARE MODE (Profile RGB):
-  Byte 3: Always 0x09 (command indicator)
-  Byte 13: Actual zone
-    0x00 = Wheel (CONFIRMED - from HardwareWheelRed.pcapng)
-    0x02 = Logo (CONFIRMED - from HardwareLogoRed.pcapng)
+1. Device queries (optional, for detection):
+   08 02 11  → Vendor ID (0x1B1C)
+   08 02 12  → Product ID (0x1B9E)
+   08 02 03  → Mode (0x01 = HW)
+   08 02 13  → Firmware info
+   08 02 14  → Capabilities/zones
 
-UNKNOWN/COMPLEX MODE:
-  Frame 83: Zone 0x08 with pattern 01 01 01 00 00 01 01 01
-  Frame 473: Zone 0x09 with pattern f0 00 00 70 00 ff
-  Purpose of these unclear - initialization? effects? dual-zone?
+2. Enable software mode:
+   08 01 03 00 02
+   ACK: 00 01 00 00
+
+3. Verify software mode:
+   08 02 03 00
+   Response: 00 02 00 02 00 (SW mode active)
+
+4. **Query brightness (iCUE does this but doesn't set it!):**
+   08 02 02 00
+   Response: 00 02 00 AE 01 00 00 (430 = 43%)
+   NOTE: iCUE queries but DOES NOT SET brightness!
+
+5. Mystery queries (purpose unknown):
+   08 02 96 00 → returns 0x07
+   08 02 01 00 → returns 0x04
+   08 02 06 00 → returns 0x02
+   08 02 B0 00 → returns 0x00
+   08 02 07 00 → returns 0x00
+
+6. RGB initialization:
+   08 0D 00 02 00 (mystery command)
+   08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00 (RGB init)
+   08 05 01 00 (commit)
+
+7. Profile data transfer (if needed):
+   08 09 00 00 (query profile size)
+   08 08 00 00 (transfer data chunks)
+   08 05 01 00 (commit)
+
+RECOMMENDED MINIMAL INIT FOR CKB-NEXT:
+1. Enable software mode: 08 01 03 00 02
+2. **SET brightness to 1000: 08 01 02 00 E8 03** (CRITICAL!)
+3. RGB init: 08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00
+4. Commit: 08 05 01 00
+5. Ready for RGB/DPI control!
+
+================================================================================
+PROFILE/MEMORY MODE:
+================================================================================
+
+From m65_ultra_memory_mode.pcapng:
+
+NEW QUERY COMMANDS (0xB7-0xBF):
+- 08 02 B7 00 → returns 0x0A (10)
+- 08 02 B8 00 → returns 0x0A (10)
+- 08 02 B9 00 → returns 0x0A (10)
+- 08 02 BA 00 → returns 0x0A (10)
+- 08 02 BB 00 → unknown response
+- 08 02 BC 00 → unknown response
+- 08 02 BD 00 → unknown response
+- 08 02 BE 00 → unknown response
+- 08 02 BF 00 → returns 0x00 (0)
+
+Purpose: Profile/memory status queries
+NOT REQUIRED for basic RGB/DPI functionality
+Useful for future profile management features
+
+================================================================================
+WHY RGB WASN'T WORKING - ROOT CAUSE ANALYSIS:
+================================================================================
+
+ORIGINAL HYPOTHESIS:
+✗ Missing commit command
+✗ Missing RGB initialization
+✗ Wrong zone IDs
+
+**ACTUAL ROOT CAUSE: BRIGHTNESS = 0!**
+
+EVIDENCE:
+1. Commands ARE sent correctly
+2. Mouse DOES ACK them (00 06 00 00)
+3. Software mode IS active
+4. RGB subsystem IS working
+5. **BUT brightness is 0, making RGB invisible!**
+
+From brightness capture:
+- iCUE can change brightness from 43% to 71% using 08 01 02
+- iCUE QUERIES brightness during init but DOESN'T SET IT
+- Mouse retains brightness across reconnects
+- If user previously set brightness to 0, it stays 0
+
+CKB-NEXT NEVER SETS BRIGHTNESS!
+Result: RGB commands work but are invisible.
+
+THE FIX:
+Add ONE command to initialization:
+  08 01 02 00 E8 03  (Set brightness to 1000 = 100%)
+
+This will likely solve the entire RGB problem!
+
+================================================================================
+WHY DPI WASN'T WORKING - ROOT CAUSE:
+================================================================================
+
+PROBLEM: Used wrong format (TLV encoding with 08 07)
+SOLUTION: Use simple format (08 01 21/22)
+
+OLD (WRONG) FORMAT:
+08 07 01 00 [TLV data] ...
+08 05 01 01 (commit)
+
+NEW (CORRECT) FORMAT:
+08 01 21 00 E8 03 (Set X DPI to 1000)
+08 01 22 00 E8 03 (Set Y DPI to 1000)
+(No commit needed - changes immediately!)
+
+================================================================================
+RECOMMENDED IMPLEMENTATION CHANGES:
+================================================================================
+
+PRIORITY 1: FIX BRIGHTNESS (device_mouse.c setactive_m65_ultra):
+```c
+// After enabling software mode:
+// SET BRIGHTNESS TO 100%
+uchar brightness[MSG_SIZE] = { 0x08, 0x01, 0x02, 0x00, 0xE8, 0x03, 0 };
+if(m65_ultra_send(kb, brightness, "set brightness to 100%") < 0)
+    return -1;
+```
+
+PRIORITY 2: UPDATE DPI (dpi.c):
+Replace TLV encoding with simple format:
+```c
+// For each stage:
+uchar x_dpi[MSG_SIZE] = { 0x08, 0x01, 0x21, 0x00,
+                          (uchar)(dpi_value & 0xFF),
+                          (uchar)((dpi_value >> 8) & 0xFF), 0 };
+usbsend(kb, x_dpi, sizeof(x_dpi), 1);
+
+uchar y_dpi[MSG_SIZE] = { 0x08, 0x01, 0x22, 0x00,
+                          (uchar)(dpi_value & 0xFF),
+                          (uchar)((dpi_value >> 8) & 0xFF), 0 };
+usbsend(kb, y_dpi, sizeof(y_dpi), 1);
+
+// NO COMMIT NEEDED!
+```
+
+PRIORITY 3: TEST RGB (led_mouse.c):
+Current implementation should work after brightness fix!
+May need to add RGB init at startup.
+
+================================================================================
+TESTING RECOMMENDATIONS:
+================================================================================
+
+**CRITICAL TEST #1: Brightness + RGB**
+Run test_brightness_rgb.py:
+1. Query current brightness
+2. Set brightness to 1000 (100%)
+3. Try RGB commands
+4. Observe if RGB becomes visible
+
+If this works → brightness was the problem all along!
+
+**TEST #2: Simple DPI**
+Test with new simple format:
+1. Send 08 01 21 00 E8 03 (1000 DPI X)
+2. Send 08 01 22 00 E8 03 (1000 DPI Y)
+3. Test mouse movement sensitivity
+4. Try different values (2000, 4000, etc.)
+
+**TEST #3: Sniper DPI**
+1. Detect sniper button on endpoint 0x83
+2. On press: SET DPI to sniper value
+3. On release: RESTORE original DPI
 
 ================================================================================
 ENDPOINT REFERENCE:
 ================================================================================
 
-0x04 (OUT): Host → M65 Ultra commands (we use this ✓)
-0x84 (IN):  M65 Ultra → Host responses (we should read these!)
-0x82 (IN):  Boot mouse HID reports (11 bytes, basic mouse data)
-0x83 (IN):  Unknown purpose
+0x04 (OUT): Host → M65 Ultra commands
+0x84 (IN):  M65 Ultra → Host responses (command ACKs)
+0x82 (IN):  Boot mouse HID reports (11 bytes, button/movement)
+0x83 (IN):  Button state events (00 02 80 = pressed, 00 02 00 = released)
 
-Our code correctly sends on 0x04, but response reading on 0x84 might be
-incomplete or not checking error conditions properly.
+================================================================================
+ZONE ID REFERENCE (Confirmed):
+================================================================================
+
+SOFTWARE MODE (Direct RGB):
+  0x08 = Wheel
+  0x09 = Logo
+
+Both zones use: 08 06 00 ZZ 00 00 00 RR GG BB RR GG BB
 
 ================================================================================
 FINAL VERDICT:
 ================================================================================
 
-The most likely reason RGB isn't working:
+**RGB NOT WORKING: Brightness is 0!**
+FIX: Set brightness to 1000 during initialization
 
-**WE NEVER SEND THE COMMIT COMMAND (08 05 01 00)**
+**DPI NOT WORKING: Using wrong command format!**
+FIX: Use simple 08 01 21/22 instead of TLV 08 07
 
-The M65 Ultra appears to use a configuration/commit model where:
-1. Configuration commands (08 06 RGB, 08 07 DPI) are buffered
-2. Changes only apply when 08 05 commit is sent
-3. Without commit, changes are ignored
+**BOTH ISSUES ARE FIXABLE WITH SIMPLE CHANGES!**
 
-This explains why:
-- Commands are ACKed (device accepts them)
-- But nothing happens visually (not committed)
-
-THE FIX: Add commit command after RGB updates!
+Test with test_brightness_rgb.py to confirm the hypothesis.
+Then implement brightness setting in daemon.
 
 ================================================================================

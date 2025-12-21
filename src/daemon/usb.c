@@ -40,6 +40,7 @@ const dpi_list mouse_dpi_list[] = {
     { P_DARK_CORE_RGB_PRO_SE, 18000 },
     { P_GLAIVE_PRO, 16000 },
     { P_SCIMITAR_ELITE_BRAGI, 18000 },
+    { P_M65_RGB_ULTRA, 26000 },
     { 0, 0 }, // Keep last and do not remove
 };
 

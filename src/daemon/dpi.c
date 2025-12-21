@@ -121,61 +121,51 @@ int updatedpi(usbdevice* kb, int force){
 
     // M65 RGB Ultra uses different DPI protocol
     if(kb->product == P_M65_RGB_ULTRA){
-        ckb_info("M65 Ultra DPI: current=%d, stages: 0=%d/%d 1=%d/%d 2=%d/%d enabled=0x%02x",
+        ckb_info("M65 Ultra DPI: current=%d, stages: 0=%d/%d 1=%d/%d 2=%d/%d 3=%d/%d 4=%d/%d enabled=0x%02x",
                  newdpi->current,
                  newdpi->x[0], newdpi->y[0],
                  newdpi->x[1], newdpi->y[1],
                  newdpi->x[2], newdpi->y[2],
+                 newdpi->x[3], newdpi->y[3],
+                 newdpi->x[4], newdpi->y[4],
                  newdpi->enabled);
 
-        // M65 Ultra uses command 0x07 with TLV-encoded DPI data
-        // Format: 08 07 01 00 [TLV entries]
-        // TLV types: 0x27/0x28 = stage 1 X/Y, 0x29/0x2A = stage 2 X/Y, 0x2B/0x2C = stage 3 X/Y
-
-        // Build DPI stages command (up to 3 stages)
-        uchar dpi_pkt[MSG_SIZE] = { 0x08, 0x07, 0x01, 0x00, 0 };
-        int offset = 4;
-
-        // Add enabled DPI stages (maximum 3 for M65 Ultra)
-        for(int stage = 0; stage < 3 && offset < MSG_SIZE - 12; stage++){
-            if(!(newdpi->enabled & (1 << stage)))
-                continue;
-
-            // Type for this stage (0x27/0x28 for stage 0, 0x29/0x2A for stage 1, etc.)
-            uchar type_x = 0x27 + (stage * 2);
-            uchar type_y = 0x28 + (stage * 2);
-
-            // Add X DPI entry: type(1) + 00 + value(2 LE) + 00 00 00
-            dpi_pkt[offset++] = type_x;
-            dpi_pkt[offset++] = 0x00;
-            dpi_pkt[offset++] = newdpi->x[stage] & 0xFF;         // Low byte
-            dpi_pkt[offset++] = (newdpi->x[stage] >> 8) & 0xFF;  // High byte
-            dpi_pkt[offset++] = 0x00;
-            dpi_pkt[offset++] = 0x00;
-
-            // Add Y DPI entry: type(1) + 00 + value(2 LE) + 00 00 00
-            dpi_pkt[offset++] = type_y;
-            dpi_pkt[offset++] = 0x00;
-            dpi_pkt[offset++] = newdpi->y[stage] & 0xFF;         // Low byte
-            dpi_pkt[offset++] = (newdpi->y[stage] >> 8) & 0xFF;  // High byte
-            dpi_pkt[offset++] = 0x00;
-            dpi_pkt[offset++] = 0x00;
-        }
-
-        // Send DPI configuration
-        if(!usbsend(kb, dpi_pkt, sizeof(dpi_pkt), 1)){
-            ckb_warn("M65 Ultra: Failed to send DPI configuration");
+        // M65 RGB Ultra: Use SIMPLE format for DPI control
+        // Format: 08 01 21 00 VV VV (X DPI, 16-bit LE)
+        //         08 01 22 00 VV VV (Y DPI, 16-bit LE)
+        // Changes apply IMMEDIATELY - NO COMMIT needed!
+        //
+        // Set the DPI for the current stage
+        int stage = newdpi->current;
+        if(stage < 0 || stage >= DPI_COUNT){
+            ckb_warn("M65 Ultra: Invalid DPI stage %d", stage);
             return -1;
         }
 
-        // COMMIT DPI changes (CRITICAL!)
-        uchar commit_pkt[MSG_SIZE] = { 0x08, 0x05, 0x01, 0x01, 0 };
-        if(!usbsend(kb, commit_pkt, sizeof(commit_pkt), 1)){
-            ckb_warn("M65 Ultra: Failed to commit DPI changes");
+        ushort x_dpi = newdpi->x[stage];
+        ushort y_dpi = newdpi->y[stage];
+
+        ckb_info("M65 Ultra: Setting stage %d DPI to %d/%d", stage, x_dpi, y_dpi);
+
+        // Set X DPI
+        uchar x_pkt[MSG_SIZE] = { 0x08, 0x01, 0x21, 0x00,
+                                   (uchar)(x_dpi & 0xFF),
+                                   (uchar)((x_dpi >> 8) & 0xFF), 0 };
+        if(!usbsend(kb, x_pkt, sizeof(x_pkt), 1)){
+            ckb_warn("M65 Ultra: Failed to set X DPI");
             return -1;
         }
 
-        ckb_info("M65 Ultra: DPI configuration sent and committed");
+        // Set Y DPI
+        uchar y_pkt[MSG_SIZE] = { 0x08, 0x01, 0x22, 0x00,
+                                   (uchar)(y_dpi & 0xFF),
+                                   (uchar)((y_dpi >> 8) & 0xFF), 0 };
+        if(!usbsend(kb, y_pkt, sizeof(y_pkt), 1)){
+            ckb_warn("M65 Ultra: Failed to set Y DPI");
+            return -1;
+        }
+
+        ckb_info("M65 Ultra: DPI set successfully (no commit needed)");
         memcpy(lastdpi, newdpi, sizeof(dpiset));
         return 0;
     }

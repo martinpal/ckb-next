@@ -30,13 +30,13 @@ static inline pollrate_t nxp_pollrate(const uchar rate){
 int getfwversion(usbdevice* kb){
     kb->radioappversion = kb->radiobldversion = kb->bldversion = UINT32_MAX;
 
-    // M65 RGB Ultra doesn't respond to standard NXP firmware queries
-    // Hardcode firmware version from USB descriptor (bcdDevice 1.12 = 0x0112)
+    // M65 RGB Ultra firmware query requires software mode
+    // Will be queried later in setactive_m65_ultra() after SW mode is enabled
     if(kb->product == P_M65_RGB_ULTRA){
         kb->layout = LAYOUT_NONE;
-        kb->fwversion = 0x0112;
-        kb->pollrate = POLLRATE_1MS;  // Default to 1ms
-        ckb_info("M65 RGB Ultra: using hardcoded fw version 0x%04x", kb->fwversion);
+        kb->pollrate = POLLRATE_1MS;
+        // Temporary placeholder - will be updated after SW mode enabled
+        kb->fwversion = 0x000000;
         return 0;
     }
 
