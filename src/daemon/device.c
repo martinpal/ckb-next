@@ -224,6 +224,22 @@ int start_dev(usbdevice* kb, int makeactive){
     kb->maxpollrate = POLLRATE_1MS;
     kb->pollrate = POLLRATE_UNKNOWN;
     int res = _start_dev(kb, makeactive);
+
+    // M65 RGB Ultra: Query firmware version during initial setup
+    // We need to temporarily enable SW mode to query firmware, then disable it
+    if(kb->product == P_M65_RGB_ULTRA && !makeactive && kb->fwversion == 0){
+        ckb_info("M65 Ultra: Querying firmware version during initial setup");
+        // Temporarily enable SW mode
+        if(setactive_mouse(kb, 1) == 0){
+            // SW mode enabled and firmware queried
+            // Now disable SW mode to return to HW mode
+            setactive_mouse(kb, 0);
+            ckb_info("M65 Ultra: Firmware query complete, returned to HW mode");
+        } else {
+            ckb_warn("M65 Ultra: Failed to query firmware during initial setup");
+        }
+    }
+
     kb->vtable.setfps(kb, 30);
     return res;
 }

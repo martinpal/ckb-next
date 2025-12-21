@@ -45,56 +45,93 @@ int cmd_pollrate_legacy(usbdevice* kb, pollrate_t rate){
     return 0;
 }
 
+// Helper function to send M65 Ultra command
+// Note: Responses come via the input thread (keymap.c) which reads from EP 0x84
+// We use usbsend (not usbrecv) to avoid conflicts with the input thread
+static int m65_ultra_send(usbdevice* kb, const uchar* out_msg, const char* desc){
+    ckb_info("M65 Ultra: Sending %s: %02x %02x %02x %02x %02x...", desc,
+             out_msg[0], out_msg[1], out_msg[2], out_msg[3], out_msg[4]);
+
+    if(!usbsend(kb, (void*)out_msg, MSG_SIZE, 1)){
+        ckb_warn("M65 Ultra: Failed to send %s", desc);
+        return -1;
+    }
+
+    // Small delay to let the command process
+    // Responses are consumed by input thread in keymap.c
+    usleep(10000);  // 10ms
+    return 0;
+}
+
 // M65 RGB Ultra initialization - uses different protocol than standard NXP mice
 static int setactive_m65_ultra(usbdevice* kb, int active){
     clear_input_and_rgb(kb, active);
 
     if(active){
-        // Step 1: Enable software control mode with command: 08 01 03 00 02
+        // Enable software control mode
         uchar enable_sw_mode[MSG_SIZE] = { 0x08, 0x01, 0x03, 0x00, 0x02, 0 };
-
-        ckb_info("M65 Ultra: Enabling software control mode");
-        if(!usbsend(kb, enable_sw_mode, MSG_SIZE, 1)){
-            ckb_warn("M65 Ultra: Failed to enable software mode");
+        if(m65_ultra_send(kb, enable_sw_mode, "enable software mode") < 0)
             return -1;
+
+        ckb_info("M65 Ultra: Software mode enabled");
+
+        // Query firmware version now that we're in software mode
+        // Command: 08 02 13 00
+        // Response will be handled by input thread in keymap.c
+
+        // Reset fwversion to 0 to ensure wait loop works correctly
+        ckb_info("M65 Ultra: fwversion before query: 0x%06x", kb->fwversion);
+        kb->fwversion = 0;
+
+        uchar fw_query[MSG_SIZE] = { 0x08, 0x02, 0x13, 0x00, 0 };
+        if(m65_ultra_send(kb, fw_query, "query firmware version") < 0){
+            ckb_warn("M65 Ultra: Failed to send firmware query");
         }
 
-        // Step 2: Initialize RGB subsystem (from iCue handshake frame 83)
-        // Command: 08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00
-        // This might initialize both zones or enable RGB control
+        // Wait for firmware response to be processed by input thread
+        // The input thread will update kb->fwversion when it receives the response
+        ckb_info("M65 Ultra: Waiting for firmware version response (fwversion=0x%06x)...", kb->fwversion);
+        for(int i = 0; i < 20; i++){  // Wait up to 200ms
+            usleep(10000);  // 10ms per iteration
+            if(kb->fwversion != 0){
+                ckb_info("M65 Ultra: Firmware version received after %dms (fwversion=0x%06x)", (i + 1) * 10, kb->fwversion);
+                break;
+            }
+        }
+
+        if(kb->fwversion == 0){
+            ckb_warn("M65 Ultra: Timeout waiting for firmware version response");
+        } else {
+            ckb_info("M65 Ultra: After wait loop, fwversion=0x%06x", kb->fwversion);
+        }
+
+        // CRITICAL: Set RGB brightness to 100% (1000 = 0x03E8)
+        // Without this, RGB commands work but are invisible!
+        // Format: 08 01 02 00 VV VV (VV VV = brightness, 16-bit little-endian)
+        uchar set_brightness[MSG_SIZE] = { 0x08, 0x01, 0x02, 0x00, 0xE8, 0x03, 0 };
+        if(m65_ultra_send(kb, set_brightness, "set brightness to 100%") < 0)
+            return -1;
+
+        ckb_info("M65 Ultra: Brightness set to 100%%");
+
+        // RGB initialization - prepares RGB subsystem
+        // Pattern from iCUE: 08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00
         uchar rgb_init[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00,
                                       0x01, 0x01, 0x01, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0 };
-
-        ckb_info("M65 Ultra: Initializing RGB subsystem");
-        if(!usbsend(kb, rgb_init, MSG_SIZE, 1)){
-            ckb_warn("M65 Ultra: Failed to initialize RGB");
+        if(m65_ultra_send(kb, rgb_init, "RGB initialization") < 0)
             return -1;
-        }
 
-        // Step 3: Commit the initialization (from iCue handshake frame 87)
-        uchar commit_init[MSG_SIZE] = { 0x08, 0x05, 0x01, 0x00, 0 };
-        if(!usbsend(kb, commit_init, MSG_SIZE, 1)){
-            ckb_warn("M65 Ultra: Failed to commit RGB initialization");
+        // Commit the initialization
+        uchar commit[MSG_SIZE] = { 0x08, 0x05, 0x01, 0x00, 0 };
+        if(m65_ultra_send(kb, commit, "commit initialization") < 0)
             return -1;
-        }
 
-        ckb_info("M65 Ultra: Software mode enabled and RGB initialized");
+        ckb_info("M65 Ultra: RGB initialized and ready");
     } else {
-        // Disable software mode - send 08 01 03 00 00 (return to hardware mode)
+        // Disable software mode - return to hardware mode
         uchar disable_sw_mode[MSG_SIZE] = { 0x08, 0x01, 0x03, 0x00, 0x00, 0 };
-
-        ckb_info("M65 Ultra: Disabling software control mode");
-        if(!usbsend(kb, disable_sw_mode, MSG_SIZE, 1)){
-            ckb_warn("M65 Ultra: Failed to disable software mode");
+        if(m65_ultra_send(kb, disable_sw_mode, "disable software mode") < 0)
             return -1;
-        }
-
-        // Commit the mode change to hardware mode
-        uchar commit_hw[MSG_SIZE] = { 0x08, 0x05, 0x01, 0x00, 0 };
-        if(!usbsend(kb, commit_hw, MSG_SIZE, 1)){
-            ckb_warn("M65 Ultra: Failed to commit hardware mode");
-            return -1;
-        }
 
         ckb_info("M65 Ultra: Returned to hardware mode");
     }

@@ -403,7 +403,8 @@ static inline void FWtoThreeSegments(FILE* fwfile, uint32_t ver, usbdevice* kb){
     // NXP/Legacy devices use BCD, but also bragi devices if we can't read the fw ver (and only have bcdDevice)
     // At the moment we overwrite the bcdDevice for bragi, so we do not need to handle it
     // If in the future we encounter a bragi device which does not report an APP fw ver, this will need to be changed
-    if(kb->protocol == PROTO_BRAGI)
+    // M65 RGB Ultra uses 3-byte version format like BRAGI
+    if(kb->protocol == PROTO_BRAGI || kb->product == P_M65_RGB_ULTRA)
         fprintf(fwfile, "%hhu.%hhu.%hhu", (uchar)(ver >> 16 & 0xFF), (uchar)(ver >> 8 & 0xFF), (uchar)(ver & 0xFF));
     else
         fprintf(fwfile, "%hhu.%hhu", FWBcdToBin(ver >> 8 & 0xFF), FWBcdToBin(ver & 0xFF));

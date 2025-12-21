@@ -1,4 +1,5 @@
 #include "device.h"
+#include "devnode.h"
 #include "includes.h"
 #include "keymap.h"
 #include "usb.h"
@@ -13,7 +14,7 @@ static void hid_kb_translate(usbdevice* kb, int length, const unsigned char* urb
 static void hid_bragi_short_mouse_translate(usbinput* input, int length, const unsigned char* urbinput);
 static void hid_mouse_translate(usbinput* input, int length, const unsigned char* urbinput);
 static void m95_mouse_translate(usbinput* kbinput, int length, const unsigned char* urbinput);
-static void m65_ultra_mouse_translate(usbinput* input, int length, const unsigned char* urbinput);
+static void m65_ultra_mouse_translate(usbdevice* kb, usbinput* input, int length, const unsigned char* urbinput);
 
 // Copies input from Corsair reports
 static inline void corsair_kbcopy(unsigned char* kbinput, const unsigned char* urbinput){
@@ -884,7 +885,7 @@ void process_input_urb(void* context, unsigned char* buffer, int urblen, ushort 
                      * for presses. Always run the ULTRA-specific translator so that
                      * button releases and other packets are handled consistently.
                      */
-                    m65_ultra_mouse_translate(&kb->input, urblen, buffer);
+                    m65_ultra_mouse_translate(kb, &kb->input, urblen, buffer);
                 } else if(firstbyte == MOUSE_IN) {
                     // If we're in bootloader mode, parse the simplified reports
                     // This is only tested against an M65 with bld version 3
@@ -893,7 +894,7 @@ void process_input_urb(void* context, unsigned char* buffer, int urblen, ushort 
                     else {
                         // Special-case M65 RGB ULTRA: handle button bits only for now
                         if(kb->vendor == V_CORSAIR && kb->product == P_M65_RGB_ULTRA)
-                            m65_ultra_mouse_translate(&kb->input, urblen, buffer);
+                            m65_ultra_mouse_translate(kb, &kb->input, urblen, buffer);
                         else
                             hid_mouse_translate(&kb->input, urblen - 1, buffer + 1);
                     }
@@ -1215,8 +1216,8 @@ void m95_mouse_translate(usbinput* kbinput, int length, const unsigned char* urb
     kbinput->whl_rel_y = (signed char)urbinput[6];
 }
 
-static void m65_ultra_mouse_translate(usbinput* input, int length, const unsigned char* urbinput){
-    if(length <= 0 || !input || !urbinput)
+static void m65_ultra_mouse_translate(usbdevice* kb, usbinput* input, int length, const unsigned char* urbinput){
+    if(length <= 0 || !kb || !input || !urbinput)
         return;
 
     // M65 Ultra sends three packet types:
@@ -1230,6 +1231,37 @@ static void m65_ultra_mouse_translate(usbinput* input, int length, const unsigne
             ckb_info("M65 Ultra len=64: [%02x %02x] byte2=0x%02x byte3=0x%02x",
                      urbinput[0], urbinput[1], urbinput[2], urbinput[3]);
             memcpy(last_pkt, urbinput, 64);
+        }
+
+        // Detect firmware version response: 00 02 00 MM mm pp
+        // Only check when firmware version is unknown (during initialization)
+        // to avoid false matches with button event packets
+        if(kb->fwversion == 0 && urbinput[0] == 0x00 && urbinput[1] == 0x02 && urbinput[2] == 0x00){
+            uchar major = urbinput[3];
+            uchar minor = urbinput[4];
+            uchar patch = urbinput[5];
+
+            // Encode as 3-byte version: (major << 16) | (minor << 8) | patch
+            uint32_t new_version = (major << 16) | (minor << 8) | patch;
+
+            ckb_info("M65 Ultra: Received firmware response: %02x %02x %02x %02x %02x %02x (v%d.%d.%d, encoded=0x%06x)",
+                     urbinput[0], urbinput[1], urbinput[2], urbinput[3], urbinput[4], urbinput[5],
+                     major, minor, patch, new_version);
+
+            // Only accept valid firmware versions (non-zero, valid major version)
+            if(new_version != 0 && major != 0){
+                kb->fwversion = new_version;
+                ckb_info("M65 Ultra: Updated firmware version to %d.%d.%d (0x%06x)",
+                         major, minor, patch, kb->fwversion);
+                // Update the fwversion file for GUI
+                mkfwnode(kb);
+                ckb_info("M65 Ultra: fwversion devnode updated");
+            } else {
+                ckb_info("M65 Ultra: Ignoring invalid firmware response (v%d.%d.%d)",
+                         major, minor, patch);
+            }
+            // Don't process this as a button event - return early
+            return;
         }
 
         // Handle len=64 button event packets (byte[1] = 0x02)
