@@ -27,16 +27,26 @@ int updatergb_mouse(usbdevice* kb, int force){
     if(NXP_RGB_IN_DPI_PKT(kb) && (fupdate || dpirgbcmp(lastlight, newlight)))
         updatedpi(kb, 1);
 
-    // Don't do anything if the lighting hasn't changed
-    if(!(fupdate || rgbcmp(lastlight, newlight)))
-        return 0;
-    lastlight->forceupdate = newlight->forceupdate = 0;
-
     // M65 RGB Ultra uses HID protocol instead of standard NXP
     if(kb->product == P_M65_RGB_ULTRA){
-        ckb_info("M65 Ultra RGB: Wheel(%02x,%02x,%02x) Logo(%02x,%02x,%02x)",
+        // For M65 Ultra, also check DPI LED changes (3 zones total: logo, wheel, DPI)
+        int logo_changed = (lastlight->r[LED_MOUSE] != newlight->r[LED_MOUSE]) ||
+                          (lastlight->g[LED_MOUSE] != newlight->g[LED_MOUSE]) ||
+                          (lastlight->b[LED_MOUSE] != newlight->b[LED_MOUSE]);
+        int wheel_changed = (lastlight->r[LED_MOUSE + 1] != newlight->r[LED_MOUSE + 1]) ||
+                           (lastlight->g[LED_MOUSE + 1] != newlight->g[LED_MOUSE + 1]) ||
+                           (lastlight->b[LED_MOUSE + 1] != newlight->b[LED_MOUSE + 1]);
+        int dpi_changed = (lastlight->r[LED_DPI] != newlight->r[LED_DPI]) ||
+                         (lastlight->g[LED_DPI] != newlight->g[LED_DPI]) ||
+                         (lastlight->b[LED_DPI] != newlight->b[LED_DPI]);
+
+        if(!(fupdate || logo_changed || wheel_changed || dpi_changed))
+            return 0;
+        lastlight->forceupdate = newlight->forceupdate = 0;
+        ckb_info("M65 Ultra RGB: Logo(%02x,%02x,%02x) Wheel(%02x,%02x,%02x) DPI(%02x,%02x,%02x)",
+                 newlight->r[LED_MOUSE], newlight->g[LED_MOUSE], newlight->b[LED_MOUSE],
                  newlight->r[LED_MOUSE + 1], newlight->g[LED_MOUSE + 1], newlight->b[LED_MOUSE + 1],
-                 newlight->r[LED_MOUSE], newlight->g[LED_MOUSE], newlight->b[LED_MOUSE]);
+                 newlight->r[LED_DPI], newlight->g[LED_DPI], newlight->b[LED_DPI]);
 
         // RGB mode enable command (must send before RGB updates work!)
         // iCUE sends this with 0x01 before RGB commands (frame 511)
@@ -46,22 +56,27 @@ int updatergb_mouse(usbdevice* kb, int force){
             return -1;
         }
 
-        // Send RGB for both zones in ONE packet!
-        // Format: 08 06 00 09 00 00 00 00 00 00 [RGB1] [RGB2]
-        // RGB1 and RGB2 are at positions 10-12 and 13-15
-        // For static colors: RGB1 == RGB2 (both same color)
-        // For pulse effects: RGB1 and RGB2 differ slightly
-        uchar rgb_pkt[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0 };
+        // Send RGB for all THREE zones (Logo, Wheel, DPI) in ONE packet!
+        // Format: 08 06 00 09 00 00 00 [Red×3] [Green×3] [Blue×3]
+        // Bytes 7-9:   Red channels   (Logo, Wheel, DPI)
+        // Bytes 10-12: Green channels (Logo, Wheel, DPI)
+        // Bytes 13-15: Blue channels  (Logo, Wheel, DPI)
+        uchar rgb_pkt[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x09, 0x00, 0x00, 0x00, 0 };
 
-        // First RGB (bytes 10-12) - Logo color
-        rgb_pkt[10] = newlight->r[LED_MOUSE];
-        rgb_pkt[11] = newlight->g[LED_MOUSE];
-        rgb_pkt[12] = newlight->b[LED_MOUSE];
+        // Red channels (bytes 7-9)
+        rgb_pkt[7] = newlight->r[LED_MOUSE];      // Logo Red
+        rgb_pkt[8] = newlight->r[LED_MOUSE + 1];  // Wheel Red
+        rgb_pkt[9] = newlight->r[LED_DPI];        // DPI Red
 
-        // Second RGB (bytes 13-15) - Wheel color
-        rgb_pkt[13] = newlight->r[LED_MOUSE + 1];
-        rgb_pkt[14] = newlight->g[LED_MOUSE + 1];
-        rgb_pkt[15] = newlight->b[LED_MOUSE + 1];
+        // Green channels (bytes 10-12)
+        rgb_pkt[10] = newlight->g[LED_MOUSE];      // Logo Green
+        rgb_pkt[11] = newlight->g[LED_MOUSE + 1];  // Wheel Green
+        rgb_pkt[12] = newlight->g[LED_DPI];        // DPI Green
+
+        // Blue channels (bytes 13-15)
+        rgb_pkt[13] = newlight->b[LED_MOUSE];      // Logo Blue
+        rgb_pkt[14] = newlight->b[LED_MOUSE + 1];  // Wheel Blue
+        rgb_pkt[15] = newlight->b[LED_DPI];        // DPI Blue
 
         ckb_info("M65 Ultra RGB packet: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
                  rgb_pkt[0], rgb_pkt[1], rgb_pkt[2], rgb_pkt[3],
@@ -79,6 +94,11 @@ int updatergb_mouse(usbdevice* kb, int force){
         memcpy(lastlight, newlight, sizeof(lighting));
         return 0;
     }
+
+    // For standard mice, check if lighting changed
+    if(!(fupdate || rgbcmp(lastlight, newlight)))
+        return 0;
+    lastlight->forceupdate = newlight->forceupdate = 0;
 
     // The Dark Core has its own lighting protocol.
     if(IS_DARK_CORE_NXP(kb))
