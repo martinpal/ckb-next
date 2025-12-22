@@ -38,37 +38,43 @@ int updatergb_mouse(usbdevice* kb, int force){
                  newlight->r[LED_MOUSE + 1], newlight->g[LED_MOUSE + 1], newlight->b[LED_MOUSE + 1],
                  newlight->r[LED_MOUSE], newlight->g[LED_MOUSE], newlight->b[LED_MOUSE]);
 
-        // Send wheel RGB
-        // Format: 08 06 00 ZZ 00 00 00 RR GG BB (simple 3-byte RGB)
-        uchar wheel_pkt[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00, 0 };
-        wheel_pkt[7] = newlight->r[LED_MOUSE + 1];   // Wheel R
-        wheel_pkt[8] = newlight->g[LED_MOUSE + 1];   // Wheel G
-        wheel_pkt[9] = newlight->b[LED_MOUSE + 1];   // Wheel B
-
-        ckb_info("M65 Ultra: Sending Wheel RGB: %02x %02x %02x (kb->active=%d)",
-                 wheel_pkt[7], wheel_pkt[8], wheel_pkt[9], kb->active);
-        if(!usbsend(kb, wheel_pkt, sizeof(wheel_pkt), 1)){
-            ckb_warn("M65 Ultra: Failed to send wheel RGB");
+        // RGB mode enable command (must send before RGB updates work!)
+        // iCUE sends this with 0x01 before RGB commands (frame 511)
+        uchar rgb_mode_enable[MSG_SIZE] = { 0x08, 0x0D, 0x00, 0x01, 0x00, 0 };
+        if(!usbsend(kb, rgb_mode_enable, sizeof(rgb_mode_enable), 1)){
+            ckb_warn("M65 Ultra: Failed to send RGB mode enable");
             return -1;
         }
 
-        // Send logo RGB
-        // Format: 08 06 00 ZZ 00 00 00 RR GG BB (simple 3-byte RGB)
-        uchar logo_pkt[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x09, 0x00, 0x00, 0x00, 0 };
-        logo_pkt[7] = newlight->r[LED_MOUSE];        // Logo R
-        logo_pkt[8] = newlight->g[LED_MOUSE];        // Logo G
-        logo_pkt[9] = newlight->b[LED_MOUSE];        // Logo B
+        // Send RGB for both zones in ONE packet!
+        // Format: 08 06 00 09 00 00 00 00 00 00 [RGB1] [RGB2]
+        // RGB1 and RGB2 are at positions 10-12 and 13-15
+        // For static colors: RGB1 == RGB2 (both same color)
+        // For pulse effects: RGB1 and RGB2 differ slightly
+        uchar rgb_pkt[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0 };
 
-        ckb_info("M65 Ultra: Sending Logo RGB: %02x %02x %02x", logo_pkt[7], logo_pkt[8], logo_pkt[9]);
-        if(!usbsend(kb, logo_pkt, sizeof(logo_pkt), 1)){
-            ckb_warn("M65 Ultra: Failed to send logo RGB");
+        // First RGB (bytes 10-12) - Logo color
+        rgb_pkt[10] = newlight->r[LED_MOUSE];
+        rgb_pkt[11] = newlight->g[LED_MOUSE];
+        rgb_pkt[12] = newlight->b[LED_MOUSE];
+
+        // Second RGB (bytes 13-15) - Wheel color
+        rgb_pkt[13] = newlight->r[LED_MOUSE + 1];
+        rgb_pkt[14] = newlight->g[LED_MOUSE + 1];
+        rgb_pkt[15] = newlight->b[LED_MOUSE + 1];
+
+        ckb_info("M65 Ultra RGB packet: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
+                 rgb_pkt[0], rgb_pkt[1], rgb_pkt[2], rgb_pkt[3],
+                 rgb_pkt[4], rgb_pkt[5], rgb_pkt[6], rgb_pkt[7],
+                 rgb_pkt[8], rgb_pkt[9], rgb_pkt[10], rgb_pkt[11],
+                 rgb_pkt[12], rgb_pkt[13], rgb_pkt[14]);
+
+        if(!usbsend(kb, rgb_pkt, sizeof(rgb_pkt), 1)){
+            ckb_warn("M65 Ultra: Failed to send RGB");
             return -1;
         }
 
-        ckb_info("M65 Ultra: RGB commands sent successfully");
-
-        // NO commit needed for real-time RGB updates
-        // Commit (08 05 01 00) is only needed once during initialization
+        ckb_info("M65 Ultra: RGB command sent successfully");
 
         memcpy(lastlight, newlight, sizeof(lighting));
         return 0;

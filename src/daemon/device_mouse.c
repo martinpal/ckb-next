@@ -123,16 +123,16 @@ static int setactive_m65_ultra(usbdevice* kb, int active){
 
         ckb_info("M65 Ultra: Brightness set to 100%%");
 
-        // Mystery command before RGB init (seen in iCUE captures)
-        uchar mystery_cmd[MSG_SIZE] = { 0x08, 0x0D, 0x00, 0x02, 0x00, 0 };
-        if(m65_ultra_send(kb, mystery_cmd, "mystery 0x0D command") < 0)
+        // RGB subsystem enable (frame 137/149: uses 0x02 during init)
+        uchar rgb_subsys_enable[MSG_SIZE] = { 0x08, 0x0D, 0x00, 0x02, 0x00, 0 };
+        if(m65_ultra_send(kb, rgb_subsys_enable, "RGB subsystem enable") < 0)
             return -1;
 
-        // RGB initialization - prepares RGB subsystem
+        // RGB initialization - prepares RGB subsystem (zone 08 init)
         // Pattern from iCUE: 08 06 00 08 00 00 00 01 01 01 00 00 01 01 01 00
         uchar rgb_init[MSG_SIZE] = { 0x08, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00,
                                       0x01, 0x01, 0x01, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0 };
-        if(m65_ultra_send(kb, rgb_init, "RGB initialization") < 0)
+        if(m65_ultra_send(kb, rgb_init, "RGB initialization zone 08") < 0)
             return -1;
 
         // Commit the initialization
