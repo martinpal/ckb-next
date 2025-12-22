@@ -121,13 +121,14 @@ int updatedpi(usbdevice* kb, int force){
 
     // M65 RGB Ultra uses different DPI protocol
     if(kb->product == P_M65_RGB_ULTRA){
-        ckb_info("M65 Ultra DPI: current=%d, stages: 0=%d/%d 1=%d/%d 2=%d/%d 3=%d/%d 4=%d/%d enabled=0x%02x",
+        ckb_info("M65 Ultra DPI: current=%d, stages: 0=%d/%d 1=%d/%d 2=%d/%d 3=%d/%d 4=%d/%d 5=%d/%d enabled=0x%02x",
                  newdpi->current,
                  newdpi->x[0], newdpi->y[0],
                  newdpi->x[1], newdpi->y[1],
                  newdpi->x[2], newdpi->y[2],
                  newdpi->x[3], newdpi->y[3],
                  newdpi->x[4], newdpi->y[4],
+                 newdpi->x[5], newdpi->y[5],
                  newdpi->enabled);
 
         // M65 RGB Ultra: Use SIMPLE format for DPI control
