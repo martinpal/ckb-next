@@ -48,6 +48,7 @@ private slots:
     void on_pushButton_2_clicked();
     void on_uninstallButton_clicked();
     void on_hiDPIBox_clicked(bool checked);
+    void on_themeBox_activated(int index);
 
 private:
     QProcess* devDetect;

@@ -10,6 +10,7 @@
 #include "mainwindow.h"
 #include <ckbnextconfig.h>
 #include <QProgressBar>
+#include "thememanager.h"
 
 extern QString devpath;
 
@@ -129,6 +130,11 @@ SettingsWidget::SettingsWidget(QWidget *parent) :
 #else
     ui->hiDPIBox->hide();
 #endif
+
+    // Load theme setting (0=System, 1=Light, 2=Dark)
+    int themeMode = settings.value("ThemeMode", 0).toInt();
+    if(themeMode >= 0 && themeMode <= 2)
+        ui->themeBox->setCurrentIndex(themeMode);
 }
 
 SettingsWidget::~SettingsWidget(){
@@ -307,4 +313,10 @@ void SettingsWidget::on_hiDPIBox_clicked(bool checked)
 {
     CkbSettings::set("Program/HiDPI", checked);
     QMessageBox::warning(this, tr("Please restart ckb-next"), tr("Please click the Quit button and restart ckb-next for the changes to take effect."), QMessageBox::Ok);
+}
+
+void SettingsWidget::on_themeBox_activated(int index)
+{
+    CkbSettings::set("Program/ThemeMode", index);
+    ThemeManager::applyTheme(index);
 }

@@ -414,6 +414,52 @@
           </widget>
          </item>
          <item>
+          <layout class="QHBoxLayout" name="themeLayout">
+           <item>
+            <widget class="QLabel" name="themeLabel">
+             <property name="text">
+              <string>Theme:</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="NoWheelComboBox" name="themeBox">
+             <property name="toolTip">
+              <string>Choose the application theme. System will follow your OS theme setting.</string>
+             </property>
+             <item>
+              <property name="text">
+               <string>System (OS default)</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>Light</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>Dark</string>
+              </property>
+             </item>
+            </widget>
+           </item>
+           <item>
+            <spacer name="themeSpacer">
+             <property name="orientation">
+              <enum>Qt::Horizontal</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>40</width>
+               <height>20</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+          </layout>
+         </item>
+         <item>
           <layout class="QHBoxLayout" name="horizontalLayout">
            <item>
             <layout class="QVBoxLayout" name="verticalLayout_2">

@@ -180,6 +180,7 @@ if (MACOS OR LINUX)
               rebindwidget.cpp
               rlistwidget.cpp
               settingswidget.cpp
+              thememanager.cpp
               animadddialog.h
               animdetailsdialog.h
               animscript.h
@@ -241,6 +242,7 @@ if (MACOS OR LINUX)
               rebindwidget.h
               rlistwidget.h
               settingswidget.h
+              thememanager.h
               kbwindowinfo.h
               kbwindowinfomodel.h
               xcb/xwindowdetector.h

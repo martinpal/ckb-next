@@ -15,6 +15,7 @@
 #include <QSurfaceFormat>
 #include <iostream>
 #include "ckbsystemquirks.h"
+#include "thememanager.h"
 
 QSharedMemory appShare("ckb-next");
 
@@ -300,6 +301,10 @@ int main(int argc, char* argv[]){
 
     // Setup main application
     QApplication a(argc, argv);
+
+    // Apply theme from settings (must be done after QApplication is created)
+    int themeMode = tmpSettings->value("Program/ThemeMode", 0).toInt(); // 0=System, 1=Light, 2=Dark
+    ThemeManager::applyTheme(themeMode);
 
     // Setup translations
     QTranslator translator, qttranslator;
