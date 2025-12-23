@@ -167,6 +167,23 @@ int updatedpi(usbdevice* kb, int force){
         }
 
         ckb_info("M65 Ultra: DPI set successfully (no commit needed)");
+
+        // Update DPI indicator LED color based on current stage
+        // DPI stage colors are stored at DPI_RGB_START + stage_index
+        // Copy to LED_DPI for display
+        newlight->r[LED_DPI] = newlight->r[DPI_RGB_START + stage];
+        newlight->g[LED_DPI] = newlight->g[DPI_RGB_START + stage];
+        newlight->b[LED_DPI] = newlight->b[DPI_RGB_START + stage];
+
+        ckb_info("M65 Ultra: DPI indicator color set to stage %d: %02x %02x %02x",
+                 stage,
+                 newlight->r[LED_DPI],
+                 newlight->g[LED_DPI],
+                 newlight->b[LED_DPI]);
+
+        // Trigger RGB update to send new DPI indicator color
+        newlight->forceupdate = 1;
+
         memcpy(lastdpi, newdpi, sizeof(dpiset));
         return 0;
     }
